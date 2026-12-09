@@ -20,7 +20,9 @@
 
   // Open the link: the token lives after # so it never reaches server logs; remove it from the address bar.
   try {
-    const tok = location.hash.slice(1);
+    // Only /join carries an invite token. A redirect to /setup can keep a fragment from the page it came from (e.g. /manage#people).
+    const tok = location.pathname === '/join' ? location.hash.slice(1) : '';
+    if (!tok && location.hash) history.replaceState(null, '', location.pathname);
     if (tok) { history.replaceState(null, '', '/setup'); await api('POST', '/auth/link', { token: tok }); }
     me = await api('GET', '/auth/me');
     if (me.stage === 'full') { location.href = '/account'; return; }
