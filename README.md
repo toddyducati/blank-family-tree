@@ -5,20 +5,16 @@ full edit history, live updates, and a private API that the research process pos
 
 ## How it runs
 
-- **app**: Node 22 + Express + SQLite. Data lives in `./data` (database `tree.db`, files in `files/`).
-- **caddy**: HTTPS with automatic certificates for `SITE_DOMAIN`.
-- **watchtower**: checks every 5 minutes for a new image and restarts the app on it.
+On the server (Ubuntu 24.04) everything lives in `/opt/blank-family-tree`:
 
-Every push to `main` builds `ghcr.io/<owner>/blank-family-tree:latest` (GitHub Actions),
-so app updates reach the server with no manual step.
+- `repo/`: this repository, pulled with a read-only deploy key.
+- `.env`: settings and secrets (see `.env.example`). Never committed.
+- `data/`: the database (`tree.db`) and stored files (`files/`).
+- `backups/`: nightly database copies, 14 days kept.
 
-## One-time server setup
-
-1. Install Docker with the compose plugin.
-2. `docker login ghcr.io` with a GitHub token that has `read:packages` (so Watchtower can pull private images).
-3. Copy `docker-compose.yml`, `Caddyfile` and `.env.example` to a folder, rename `.env.example` to `.env` and fill it in.
-4. Point `SITE_DOMAIN`'s DNS at the server, open ports 80 and 443.
-5. `docker compose up -d`
+`deploy/docker-compose.yml` runs the **app** (built from this repo) and **Caddy** (HTTPS with automatic
+certificates for `SITE_DOMAIN` and `www.`). A systemd timer runs `deploy/update.sh` every 5 minutes:
+when `main` has changed it rebuilds and restarts the app, so pushing to `main` is the whole release process.
 
 ## Research API
 

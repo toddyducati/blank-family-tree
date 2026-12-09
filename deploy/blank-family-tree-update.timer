@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for Blank family tree app updates every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Unit=blank-family-tree-update.service
+
+[Install]
+WantedBy=timers.target

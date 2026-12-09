@@ -1,0 +1,29 @@
+# Production stack on the server. Built from this repository's checkout (/opt/blank-family-tree/repo).
+# deploy/update.sh rebuilds and restarts it whenever main changes.
+services:
+  app:
+    build:
+      context: ..
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    image: blank-family-tree:local
+    restart: unless-stopped
+    env_file: /opt/blank-family-tree/.env
+    volumes:
+      - /opt/blank-family-tree/data:/data
+    expose: ["8080"]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    env_file: /opt/blank-family-tree/.env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [app]
+
+volumes:
+  caddy_data:
+  caddy_config:

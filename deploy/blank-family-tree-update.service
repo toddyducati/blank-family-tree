@@ -1,0 +1,8 @@
+[Unit]
+Description=Update the Blank family tree app from GitHub
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/blank-family-tree/repo/deploy/update.sh

@@ -1,0 +1,6 @@
+[Unit]
+Description=Back up the Blank family tree database
+
+[Service]
+Type=oneshot
+ExecStart=/opt/blank-family-tree/repo/deploy/backup.sh
