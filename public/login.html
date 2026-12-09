@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blank Family Tree · Sign in</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef2ec,#111612);--card:light-dark(#fff,#1b221c);--ink:light-dark(#18231b,#e6ede6);--mute:light-dark(#5a675d,#9aa89c);--acc:#2f6b45}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:16px}
+form{background:var(--card);padding:32px;border-radius:16px;width:min(380px,100%);box-shadow:0 10px 40px rgba(0,0,0,.08)}
+h1{font:600 26px/1.1 Georgia,serif;margin:0 0 6px}p{margin:0 0 20px;color:var(--mute)}
+label{display:block;font-size:14px;margin:14px 0 6px}input{width:100%;font:16px system-ui;padding:12px;border:1px solid color-mix(in srgb,var(--ink) 25%,transparent);border-radius:10px;background:transparent;color:inherit}
+button{margin-top:22px;width:100%;min-height:46px;border:0;border-radius:10px;background:var(--acc);color:#fff;font:600 16px system-ui;cursor:pointer}
+.bad{color:#b3261e;font-size:14px;margin-top:12px}
+</style></head><body>
+<form method="post" action="/login">
+<h1>Blank Family Tree</h1><p>Sign in to see the family.</p>
+<label for="e">Email</label><input id="e" name="email" type="email" autocomplete="username" required>
+<label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+<button type="submit">Sign in</button>
+<div class="bad" id="bad" hidden>That email and password didn't match.</div>
+</form>
+<script>if(/bad=1/.test(location.search))document.getElementById('bad').hidden=false</script>
+</body></html>
