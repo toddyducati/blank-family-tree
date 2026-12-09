@@ -96,8 +96,10 @@ app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 app.get('/healthz', (req, res) => res.json({ ok: true, version: process.env.APP_VERSION || 'dev' }));
 
 // Accounts, sign-in and roles (lib/auth.js); suggested changes from contributors (lib/review.js)
-const { need, current, audit } = require('./lib/auth')({ app, db, SECRET, API_TOKEN, now });
-const { propose } = require('./lib/review')({ app, db, need, audit, now, qGet, writeRecord, deleteRecord, announce, validId, cleanData, COLLECTIONS });
+const mail = require('./lib/mail')({ db, SECRET, now });
+const { need, current, audit, recent, prefs } = require('./lib/auth')({ app, db, SECRET, API_TOKEN, now, mail });
+require('./lib/mail').routes({ app, need, mail, recent, audit });
+const { propose } = require('./lib/review')({ app, db, need, audit, now, qGet, writeRecord, deleteRecord, announce, validId, cleanData, COLLECTIONS, mail, prefs });
 
 // Sign-in and account pages
 const page = f => (req, res) => res.sendFile(path.join(__dirname, 'public', f), { headers: { 'Cache-Control': 'no-cache' } });
