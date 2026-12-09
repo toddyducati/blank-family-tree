@@ -18,6 +18,7 @@
   // ----- who is signed in, and what they may do -----
   let ME = null;
   const meReady = fetch('/api/me', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(m => (ME = m)).catch(() => null);
+  window.bftMe = meReady; // the tree page reads who is signed in and their home person from this
   let grp = '', grpAt = 0;
   function group() { if (Date.now() - grpAt > 4000) grp = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); grpAt = Date.now(); return grp; }
   function pageToast(msg) {
