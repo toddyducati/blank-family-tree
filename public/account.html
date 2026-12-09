@@ -71,6 +71,10 @@
       <div class="row" style="margin-top:12px">${me.sessions.length > 1 ? '<button class="btn sm" id="endOthers">Sign out everywhere else</button>' : ''}<form method="post" action="/logout" style="display:inline"><button class="btn sm">Sign out</button></form></div>
     </div>
 
+    ${me.mailReady && me.role !== 'viewer' ? `<div class="card sec"><h2>Email me when…</h2><p class="mute">Sign-in changes are always emailed to you, for safety.</p>
+      ${me.role === 'editor' || me.role === 'admin' ? `<label class="tog"><input type="checkbox" data-pref="suggestions" ${me.emailPrefs.suggestions ? 'checked' : ''}> Someone suggests a change to review</label>` : ''}
+      <label class="tog"><input type="checkbox" data-pref="reviews" ${me.emailPrefs.reviews ? 'checked' : ''}> My suggestions are approved or declined</label></div>` : ''}
+
     ${mine.length ? `<div class="card sec"><h2>Your suggestions</h2><p class="mute">Changes you made that go to an editor first.</p>
       <ul class="list">${mine.map(g => `<li><div class="grow"><b>${esc(g.items.map(i => i.title).join(', '))}</b><span class="small mute">${esc(when(g.at))}${g.note ? ' · “' + esc(g.note) + '”' : ''}</span></div>
       <span class="pill ${g.status === 'approved' ? 'ok' : g.status === 'rejected' ? 'bad' : 'amber'}">${g.status === 'pending' ? 'Waiting' : g.status === 'approved' ? 'Approved' : 'Not used'}</span>${g.status === 'pending' ? `<button class="btn sm" data-wd="${esc(g.group)}">Withdraw</button>` : ''}</li>`).join('')}</ul></div>` : ''}
@@ -109,6 +113,7 @@
     }, '', false);
     document.querySelectorAll('[data-end]').forEach(b => b.onclick = run(() => api('POST', '/auth/sessions/revoke', { id: b.dataset.end }), 'Signed out'));
     $('#endOthers') && ($('#endOthers').onclick = run(() => api('POST', '/auth/sessions/revoke', { id: 'others' }), 'Signed out everywhere else'));
+    document.querySelectorAll('[data-pref]').forEach(c => c.onchange = run(() => api('PATCH', '/auth/profile', { emailPrefs: { [c.dataset.pref]: c.checked } }), 'Saved', false));
     document.querySelectorAll('[data-wd]').forEach(b => b.onclick = run(() => api('DELETE', '/api/changes/' + encodeURIComponent(b.dataset.wd)), 'Withdrawn'));
   }
   try { await load(); } catch (e) { location.href = '/login'; }

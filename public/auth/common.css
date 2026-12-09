@@ -82,3 +82,5 @@ table.diff td.new{color:var(--ink);background:color-mix(in srgb,var(--acc) 7%,tr
 @media print{body{background:#fff}.noprint{display:none!important}.card{box-shadow:none}}
 .sec h2 svg,.choice b svg{width:22px;height:22px;flex:none;color:var(--acc-ink)}
 .choice span.rec{display:inline-block;color:#fff;margin:0 0 0 4px;font-size:11px}
+.tog{display:flex;gap:12px;align-items:center;font-weight:400;margin:10px 0 0;min-height:40px;cursor:pointer}
+.tog input{width:20px;height:20px;accent-color:var(--acc);flex:none}

@@ -15,8 +15,11 @@
 .item+.item{margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)}
 .link{font:14px ui-monospace,Menlo,monospace;word-break:break-all;background:var(--soft);border-radius:10px;padding:12px;user-select:all}
 .act{list-style:none;margin:0;padding:0;font-size:14px}.act li{display:grid;grid-template-columns:120px 1fr;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
-.act li:first-child{border-top:0}.act time{color:var(--mute)}
-@media (max-width:600px){.ppl>li{grid-template-columns:auto 1fr}.ppl .side{grid-column:1/3}.act li{grid-template-columns:1fr}}
+.act li:first-child{border-top:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.dns code{font:13px ui-monospace,Menlo,monospace;word-break:break-all}
+.dns td{min-width:90px}.act time{color:var(--mute)}
+@media (max-width:600px){.grid2{grid-template-columns:1fr}.ppl>li{grid-template-columns:auto 1fr}.ppl .side{grid-column:2/3}.ppl .meta{grid-column:2/3}.top .brand span{display:none}.act li{grid-template-columns:1fr}}
 </style>
 </head><body>
 <main class="wrap">
@@ -33,7 +36,7 @@
   $('#brand').innerHTML = icons.tree + '<span>Blank Family Tree</span>';
   const me = await api('GET', '/auth/me').catch(() => { location.href = '/login'; });
   const isAdmin = me.role === 'admin';
-  const TABS = [['review', 'Suggestions'], ...(isAdmin ? [['people', 'People'], ['activity', 'Activity']] : [])];
+  const TABS = [['review', 'Suggestions'], ...(isAdmin ? [['people', 'People'], ['email', 'Email'], ['activity', 'Activity']] : [])];
   let tab = (location.hash.slice(1) && TABS.some(t => t[0] === location.hash.slice(1))) ? location.hash.slice(1) : (isAdmin ? 'people' : 'review');
   let pending = 0, names = new Map();
 
@@ -42,7 +45,9 @@
     $('#tabs').innerHTML = TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" data-t="${k}">${l}${k === 'review' && pending ? `<span class="n">${pending}</span>` : ''}</button>`).join('');
     document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', '#' + tab); drawTabs(); draw(); });
   }
-  const draw = () => ({ people, review, activity })[tab]();
+  const draw = () => ({ people, review, activity, email })[tab]();
+  let mailReady = false;
+  if (isAdmin) api('GET', '/api/admin/mail').then(m => { mailReady = m.ready; }).catch(() => { });
 
   // ---------------- People ----------------
   let users = [];
@@ -82,8 +87,8 @@
       };
       const more = q('[data-more]'); if (more) { const m = more.nextElementSibling; more.onclick = e => { e.stopPropagation(); document.querySelectorAll('.menu>div').forEach(x => x !== m && (x.hidden = true)); m.hidden = !m.hidden; }; }
       const act = (sel, fn) => { const b = q(sel); if (b) b.onclick = async () => { q('.menu>div').hidden = true; try { await fn(); } catch (x) { if (x.message !== 'Cancelled') toast(x.message, 6000); } people(); }; };
-      act('[data-link]', async () => showLink(u, await api('POST', `/api/admin/users/${u.id}/link`, {})));
-      act('[data-reset]', async () => { if (!confirm(`Reset ${u.name}’s sign-in?\n\nTheir passkeys, password, authenticator app and recovery codes stop working right away, and they’re signed out everywhere. You’ll get a new setup link to send them.`)) throw new Error('Cancelled'); showLink(u, await api('POST', `/api/admin/users/${u.id}/link`, {})); });
+      act('[data-link]', async () => showLink(u, await api('POST', `/api/admin/users/${u.id}/link`, { sendEmail: mailReady })));
+      act('[data-reset]', async () => { if (!confirm(`Reset ${u.name}’s sign-in?\n\nTheir passkeys, password, authenticator app and recovery codes stop working right away, and they’re signed out everywhere. You’ll get a new setup link to send them.`)) throw new Error('Cancelled'); showLink(u, await api('POST', `/api/admin/users/${u.id}/link`, { sendEmail: mailReady })); });
       act('[data-off]', async () => { if (!confirm(`Turn off ${u.name}’s access? They’re signed out right away. You can turn it back on later.`)) throw new Error('Cancelled'); await api('PATCH', '/api/admin/users/' + u.id, { status: 'disabled' }); toast('Access turned off'); });
       act('[data-on]', async () => { await api('PATCH', '/api/admin/users/' + u.id, { status: 'active' }); toast('Access turned back on'); });
       act('[data-del]', async () => { if (!confirm(`Remove ${u.name} completely? Their edits stay in the tree’s history.`)) throw new Error('Cancelled'); await api('DELETE', '/api/admin/users/' + u.id); toast('Removed'); });
@@ -97,12 +102,13 @@
       <label for="iN">Name</label><input id="iN" autocomplete="off" required>
       <label for="iE">Email</label><input id="iE" type="email" autocomplete="off" required>
       <label>What can they do?</label><div class="roles">${Object.entries(ROLES).map(([k, r]) => `<label><input type="radio" name="r" value="${k}" ${k === 'contributor' ? 'checked' : ''}><div><b>${r.name}</b><span>${r.text}</span></div></label>`).join('')}</div>
-      <div class="err" id="iErr"></div><div class="acts"><button class="btn" type="button" data-x>Cancel</button><button class="btn main">Create invite link</button></div></form>`;
+      <label style="display:flex;gap:10px;align-items:center;font-weight:400;margin-top:16px"><input type="checkbox" id="iM" style="width:auto;accent-color:var(--acc)" ${mailReady ? 'checked' : 'disabled'}> Email the invitation to them${mailReady ? '' : ' <span class="small mute">(set up email first, under Email)</span>'}</label>
+      <div class="err" id="iErr"></div><div class="acts"><button class="btn" type="button" data-x>Cancel</button><button class="btn main">${mailReady ? 'Send invitation' : 'Create invite link'}</button></div></form>`;
     document.body.appendChild(d); d.showModal();
     d.querySelector('[data-x]').onclick = () => d.close(); d.onclose = () => d.remove();
     d.querySelector('form').onsubmit = async e => {
       e.preventDefault();
-      try { const r = await api('POST', '/api/admin/users', { name: $('#iN', d).value, email: $('#iE', d).value, role: d.querySelector('[name=r]:checked').value }); d.close(); showLink(r.user, r); people(); }
+      try { const r = await api('POST', '/api/admin/users', { name: $('#iN', d).value, email: $('#iE', d).value, role: d.querySelector('[name=r]:checked').value, sendEmail: $('#iM', d).checked }); d.close(); showLink(r.user, r); people(); }
       catch (x) { $('#iErr', d).textContent = x.message; }
     };
   }
@@ -112,6 +118,7 @@
     const d = document.createElement('dialog');
     d.innerHTML = `<div class="dlg"><h2>${r.kind === 'invite' ? 'Send this link to ' : 'New setup link for '}${esc(u.name)}</h2>
       <p class="mute small" style="margin-top:6px">Anyone with this link can set up ${esc(first)}’s sign-in, so send it straight to them (text or email). It works once and expires ${new Date(r.expires).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}. This is the only time it’s shown.</p>
+      ${r.emailed ? `<p class="note" style="margin-top:12px;color:var(--ok)">✓ Emailed to ${esc(u.email)}. You can also copy the link below.</p>` : r.emailError ? `<p class="note" style="margin-top:12px;color:var(--warn)">The email didn’t go out (${esc(r.emailError)}). Send the link yourself instead.</p>` : ''}
       <div class="link" style="margin-top:12px">${esc(r.url)}</div>
       <div class="row" style="margin-top:14px"><button class="btn main sm" data-copy>Copy link</button><a class="btn sm" href="mailto:${encodeURIComponent(u.email)}?subject=${encodeURIComponent('Your invitation to the Blank family tree')}&body=${encodeURIComponent(msg)}">Email it</a>${navigator.share ? '<button class="btn sm" data-share>Share…</button>' : ''}<a class="btn sm" href="sms:?&body=${encodeURIComponent(msg)}">Text it</a></div>
       <div class="acts"><button class="btn" data-x>Done</button></div></div>`;
@@ -149,6 +156,55 @@
       el.querySelector('[data-ok]').onclick = async () => { try { await api('POST', `/api/changes/${encodeURIComponent(g)}/approve`, {}); toast('Approved and added to the tree'); } catch (x) { toast(x.message, 6000); } review(); };
       el.querySelector('[data-no]').onclick = async () => { const note = prompt('Decline this suggestion. Add a note for them? (optional)', ''); if (note === null) return; try { await api('POST', `/api/changes/${encodeURIComponent(g)}/reject`, { note }); toast('Declined'); } catch (x) { toast(x.message, 6000); } review(); };
     });
+  }
+
+  // ---------------- Email ----------------
+  async function email() {
+    const m = await api('GET', '/api/admin/mail'); mailReady = m.ready;
+    const d = m.site;
+    const rec = (type, host, value, note) => `<tr><td><b>${type}</b></td><td><code>${esc(host)}</code></td><td><code>${esc(value)}</code>${note ? `<div class="small mute">${note}</div>` : ''}</td></tr>`;
+    $('#pane').innerHTML = `<div class="card">
+      <div class="between"><div><h2>Email</h2><p class="mute small" style="margin:4px 0 0">Invitations, sign-in notices and suggestion updates go out from this address. Nobody can reply to it.</p></div>
+        <span class="pill ${m.ready ? 'ok' : m.enabled ? 'amber' : ''}">${m.ready ? 'On' : m.enabled ? 'Needs details' : 'Off'}</span></div>
+      <form id="mf" autocomplete="off">
+        <label style="display:flex;gap:10px;align-items:center;font-weight:600;margin-top:18px"><input type="checkbox" id="mOn" style="width:auto;accent-color:var(--acc)" ${m.enabled ? 'checked' : ''}> Send email from the family tree</label>
+        <div class="grid2">
+          <div><label for="mFromN">From name</label><input id="mFromN" value="${esc(m.fromName)}"></div>
+          <div><label for="mFrom">From address</label><input id="mFrom" type="email" value="${esc(m.fromEmail)}"></div>
+        </div>
+        <h3 style="margin-top:22px">SMTP2GO connection</h3>
+        <p class="small mute" style="margin:4px 0 0">In SMTP2GO, go to <b>Sending → SMTP Users</b>, add a user, and copy its username and password here.</p>
+        <div class="grid2">
+          <div><label for="mHost">Server</label><input id="mHost" value="${esc(m.host)}" spellcheck="false"></div>
+          <div class="grid2" style="margin:0"><div><label for="mPort">Port</label><input id="mPort" inputmode="numeric" value="${esc(m.port)}"></div>
+            <div><label for="mSec">Security</label><select id="mSec"><option value="starttls" ${m.security === 'starttls' ? 'selected' : ''}>STARTTLS</option><option value="ssl" ${m.security === 'ssl' ? 'selected' : ''}>SSL/TLS</option></select></div></div>
+          <div><label for="mUser">Username</label><input id="mUser" value="${esc(m.user)}" spellcheck="false" autocomplete="off"></div>
+          <div><label for="mPass">Password</label><input id="mPass" type="password" autocomplete="new-password" placeholder="${m.hasPassword ? 'Saved (type to replace)' : ''}"></div>
+        </div>
+        <p class="small mute" style="margin-top:8px">If port 2525 doesn’t connect, try 587 (STARTTLS) or 465 (SSL/TLS). The password is stored encrypted and never shown again.</p>
+        <div class="err" id="mErr"></div>
+        <div class="row" style="margin-top:16px"><button class="btn main" type="submit">Save</button><button class="btn" type="button" id="mTest">Send me a test email</button></div>
+      </form></div>
+      <div class="card"><h2>DNS records for ${esc(d)}</h2>
+        <p class="mute small" style="margin:6px 0 12px">These prove the email really comes from ${esc(d)}, so it lands in inboxes instead of spam. Add them where ${esc(d)}’s DNS is managed.</p>
+        <ol class="small" style="padding-left:20px;margin:0 0 12px"><li>In SMTP2GO, go to <b>Sending → Verified Senders → Add Sender Domain</b> and enter <b>${esc(d)}</b>.</li>
+        <li>SMTP2GO shows three CNAME records with names unique to your account. Add them exactly as shown. They look like this:</li></ol>
+        <div style="overflow-x:auto"><table class="diff dns"><thead><tr><th>Type</th><th>Name</th><th>Points to</th></tr></thead><tbody>
+          ${rec('CNAME', 'em123456.' + d, 'return.smtp2go.net', 'Return path. This also covers SPF for SMTP2GO.')}
+          ${rec('CNAME', 's123456._domainkey.' + d, 'dkim.smtp2go.net', 'DKIM signature.')}
+          ${rec('CNAME', 'link.' + d, 'track.smtp2go.net', 'Link tracking. Optional; you can turn tracking off in SMTP2GO.')}
+        </tbody></table></div>
+        <ol class="small" start="3" style="padding-left:20px;margin:14px 0 12px"><li>Add these two as well. They tell other mail servers to distrust anyone else sending as ${esc(d)}:</li></ol>
+        <div style="overflow-x:auto"><table class="diff dns"><thead><tr><th>Type</th><th>Name</th><th>Value</th></tr></thead><tbody>
+          ${rec('TXT', '_dmarc.' + d, 'v=DMARC1; p=quarantine; adkim=r; aspf=r', 'Mail that fails the checks goes to spam.')}
+          ${rec('TXT', d, 'v=spf1 -all', 'Nothing sends straight from ' + esc(d) + ' itself. Skip this if ' + esc(d) + ' already has a TXT record starting with v=spf1.')}
+        </tbody></table></div>
+        <ol class="small" start="4" style="padding-left:20px;margin:14px 0 0"><li>Back in SMTP2GO, press <b>Verify</b>. DNS changes usually show within an hour.</li><li>Then send yourself a test email from the form above.</li></ol>
+      </div>`;
+    const body = () => ({ enabled: $('#mOn').checked, fromName: $('#mFromN').value, fromEmail: $('#mFrom').value, host: $('#mHost').value, port: $('#mPort').value, security: $('#mSec').value, user: $('#mUser').value, password: $('#mPass').value });
+    $('#mf').onsubmit = async e => { e.preventDefault(); $('#mErr').textContent = ''; try { await api('PUT', '/api/admin/mail', body()); toast('Email settings saved'); email(); } catch (x) { $('#mErr').textContent = x.message; } };
+    $('#mTest').onclick = async e => { const b = e.currentTarget; b.disabled = true; b.textContent = 'Sending…'; $('#mErr').textContent = '';
+      try { const r = await api('POST', '/api/admin/mail/test', body()); toast('Sent to ' + r.to + '. Check your inbox (and spam).', 6000); } catch (x) { $('#mErr').textContent = x.message; } finally { b.disabled = false; b.textContent = 'Send me a test email'; } };
   }
 
   // ---------------- Activity ----------------

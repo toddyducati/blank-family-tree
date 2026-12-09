@@ -110,6 +110,7 @@
   #acctM a,#acctM button{display:block;width:100%;text-align:left;border:0;background:none;color:inherit;font:inherit;font-size:15px;padding:10px 12px;border-radius:8px;cursor:pointer;text-decoration:none}
   #acctM a:hover,#acctM button:hover{background:var(--sage,rgba(0,0,0,.05))}
   #acctM a[hidden]{display:none}
+  #acctM .acct-sm{display:none}@media(max-width:640px){#acctM .acct-sm{display:block}#acctB{padding-right:12px}}
   .acct-note{font-size:13px;color:var(--mute);padding:6px 12px 8px}
   html[data-role=viewer] #addBtn,html[data-role=viewer] #impBtn,html[data-role=viewer] [data-edit],html[data-role=viewer] [data-dedit],
   html[data-role=viewer] [data-add],html[data-role=viewer] #addDoc,html[data-role=viewer] #addDoc2,html[data-role=viewer] .phbar,
@@ -126,6 +127,7 @@
       <div id="acctM" hidden role="menu"><div class="hd"><b>${esc(me.name || me.email)}</b><span>${esc(me.email)} · ${ROLE[me.role]}</span></div>
       ${me.role === 'viewer' ? '<div class="acct-note">You can look at everything. Ask the family admin if you’d like to help edit.</div>' : ''}
       ${me.role === 'contributor' ? '<div class="acct-note">Your changes go to an editor before they show in the tree.</div>' : ''}
+      ${me.role === 'viewer' ? '' : '<button type="button" role="menuitem" class="acct-sm" data-click="impBtn">Import GEDCOM</button>'}<button type="button" role="menuitem" class="acct-sm" data-click="expBtn">Export GEDCOM</button>
       <a href="/account" role="menuitem">Your account and sign-in</a>
       <a href="/account" role="menuitem" id="acctMine" hidden></a>
       ${editor ? '<a href="/manage#review" role="menuitem" id="acctRv">Suggestions to review</a>' : ''}
@@ -134,6 +136,7 @@
     tools.appendChild(w);
     const b = w.querySelector('#acctB'), m = w.querySelector('#acctM');
     b.onclick = e => { e.stopPropagation(); m.hidden = !m.hidden; b.setAttribute('aria-expanded', String(!m.hidden)); };
+    m.addEventListener('click', e => { const c = e.target.closest('[data-click]'); if (c) { m.hidden = true; document.getElementById(c.dataset.click)?.click(); } });
     document.addEventListener('click', e => { if (!w.contains(e.target)) { m.hidden = true; b.setAttribute('aria-expanded', 'false'); } });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !m.hidden) { m.hidden = true; b.focus(); } });
     counts();

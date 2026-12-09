@@ -49,5 +49,18 @@ Admins manage everyone at **/manage** (People, Suggestions, Activity). Each pers
   your passkey or app code if you haven't in the last 15 minutes; sign-ins are rate limited; all access changes are in the Activity log.
 - Sessions last up to 90 days, ending after 14 days of no use. The research API's Bearer token is unchanged and acts as an editor.
 
+## Email
+
+Admins set up outgoing email at **/manage → Email** (SMTP2GO by default: `mail.smtp2go.com`, port 2525 STARTTLS, from
+`donotreply@SITE_DOMAIN`). The SMTP password is stored encrypted. The same page lists the DNS records to add (SMTP2GO's three
+CNAMEs, plus DMARC and SPF). Once on, the app emails invitations and reset links, notifies the account holder whenever their sign-in
+changes, tells editors about new suggestions (one email per suggestion, after 90 seconds of quiet), and tells contributors when
+their suggestion is reviewed. People can turn the suggestion emails off on their account page. Nothing receives replies.
+
+## Photos
+
+`public/photo-editor.js` is used for portraits and for document photos and scans: take a photo (live camera on computers, the phone's own
+camera on phones), choose one, or drag/paste it; then rotate, straighten, flip, zoom, and crop (free or fixed shapes), and upload the result.
+
 The first admin comes from `ADMIN_EMAIL` / `ADMIN_PASSWORD` when the database has no accounts. Accounts from the first version (password only)
 keep their password and are asked to add a passkey or authenticator app at their next sign-in.

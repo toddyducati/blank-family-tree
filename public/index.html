@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <script src="/static/shim.js"></script>
+<script src="/static/photo-editor.js" defer></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blank Family Tree</title>
@@ -177,6 +178,12 @@ html.lock{overflow:hidden}
 .dfiles{display:flex;flex-wrap:wrap;gap:10px}
 .dfiles button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:0;cursor:zoom-in;overflow:hidden;width:132px;height:100px;display:block}
 .dfiles img{width:100%;height:100%;object-fit:cover;display:block}
+.dfedit{display:flex;flex-wrap:wrap;gap:10px}
+.dfi{position:relative;width:120px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.dfi img{width:100%;height:90px;object-fit:cover;display:block}
+.dfi .dfb{display:flex}.dfi .dfb button{flex:1;min-height:40px;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:600 13px system-ui;cursor:pointer}
+.dfi .dfb button+button{border-left:1px solid var(--line);color:var(--berry)}
+.dfi.vid{display:flex;align-items:center;gap:6px;padding:8px 10px;width:auto;font-size:14px}.dfi.vid button{border:0;background:none;font-size:18px;cursor:pointer;color:var(--berry);min-width:32px;min-height:32px}
 .dvids{display:flex;flex-direction:column;gap:10px}
 .dvids video{width:100%;max-height:70vh;border-radius:10px;background:#000;display:block}
 #iv{width:min(1200px,calc(100vw - 16px));max-height:calc(100vh - 16px)}
@@ -285,6 +292,7 @@ table{font-size:13px}th,td{padding:6px 4px}
 .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0}.stack td::before{content:attr(data-l);color:var(--mute)}.stack td:empty{display:none}
 }
 @media(prefers-reduced-motion:reduce){.tb{transition:none}}
+@media(max-width:640px){header.band{padding-block:16px 14px}header h1{font-size:30px}.top p{font-size:15px;margin-top:4px}.tools{margin-top:12px;gap:8px}#impBtn,#expBtn{display:none}.status{font-size:13px}}
 @media(max-width:600px){.meter{white-space:normal}.ped{height:clamp(380px,64vh,640px)}.phint{display:none}.pmode{right:60px}.pmode .seg{flex-wrap:nowrap}.pmode .seg button{padding:4px 9px;font-size:13px}.pzoom output{display:none}}
 #vmenu{z-index:60}.toast{z-index:70}
 .ped.pdrag{cursor:grabbing}.ped.pdrag .tb:not(.lifted){transition:transform .15s,box-shadow .15s}
@@ -463,6 +471,7 @@ table{font-size:13px}th,td{padding:6px 4px}
     <label class="full">Link to the record (https://)<input id="d-url" inputmode="url"></label>
     <label class="full">Link to the image (optional)<input id="d-img" inputmode="url"></label>
     <div class="full"><label>People in this document<select id="d-padd"></select></label><div id="d-ps" style="margin-top:8px"></div></div>
+    <div class="full"><label>Photos and scans</label><div class="dfedit" id="d-files"></div><button class="chip plus" type="button" id="d-addf" style="margin-top:8px">Add a photo or scan</button></div>
     <label class="full">What it says<textarea id="d-sum" style="min-height:140px"></textarea></label>
     <label class="full">Where it is held<input id="d-repo" placeholder="e.g. FamilySearch, Find a Grave, National Archives"></label>
   </div>
@@ -1076,7 +1085,7 @@ function renderCard(){const p=P.get(focus),c=$('#card');
   c.innerHTML=`<div class="chead" style="margin:0"><h2>${esc(nm(p))}</h2><button class="btn" type="button" data-edit="${esc(p.id)}">Edit</button></div>
   ${relBlock(p)}
   ${p.photo?`<img class="portrait" id="portrait" alt="Photo of ${esc(nm(p))}" src="/_blob/${esc(p.photo)}" style="object-position:${esc(p.photoPos)}">`:''}
-  ${assetsNS?`<div class="phbar"><button class="chip" type="button" id="phUp">${p.photo?'Change photo':'Add photo'}</button>${p.photo?'<button class="chip" type="button" id="phRm">Remove photo</button>':''}</div>`:''}
+  ${assetsNS?`<div class="phbar"><button class="chip" type="button" id="phUp">${p.photo?'Change photo':'Add photo'}</button>${p.photo?'<button class="chip" type="button" id="phEd">Crop or rotate</button><button class="chip" type="button" id="phRm">Remove photo</button>':''}</div>`:''}
   <dl class="facts">${row('Born',[p.bDate,p.bPlace].filter(Boolean).join(', '))}${row('Died',[p.dDate,p.dPlace].filter(Boolean).join(', '))}${row('Sex',{M:'Male',F:'Female'}[p.sex]||'')}${(()=>{const b=yr(p.bDate),d=yr(p.dDate);return b&&d&&d>=b?row('Lived',(d-b)+' years'):''})()}</dl>
   ${timeline(p)}
   ${p.story?`<h4 class="mute" style="margin:0">Life story</h4><div class="story">${p.story.split(/\n\s*\n/).map(x=>`<p>${esc(x.trim())}</p>`).join('')}</div>`:''}
@@ -1319,15 +1328,25 @@ $('#ivS').onclick=async()=>{if(!ivF)return;const name=(ivF.name||'document').rep
   try{const blob=await fetch('/_blob/'+ivF.id).then(r=>{if(!r.ok)throw 0;return r.blob()});
     if(downloads){await downloads.save({filename:name,data:blob});return}
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}catch(e){toast('Could not save that image. Try again.')}};
-let dDelArm=false;
+let dDelArm=false,dFiles=[];
+function drawDf(){const el=$('#d-files');if(!el)return;el.innerHTML=dFiles.map((f,i)=>isVid(f)?`<div class="dfi vid"><span>▶ ${esc(f.name||'Video')}</span><button type="button" data-dfrm="${i}" aria-label="Remove">×</button></div>`:`<div class="dfi"><img src="/_blob/${esc(f.id)}" alt="" loading="lazy"><div class="dfb"><button type="button" data-dfed="${i}">Edit</button><button type="button" data-dfrm="${i}" aria-label="Remove ${esc(f.name||'picture')}">Remove</button></div></div>`).join('')||'<span class="hint">None yet</span>';
+  $('#d-addf').hidden=!assetsNS||!window.PhotoEditor}
+async function addDocFile(src,at){const f=await PhotoEditor.open({title:src?'Edit picture':'Add a photo or scan',aspect:'original',src});if(!f)return;
+  const b=$('#d-addf');b.textContent='Uploading…';b.disabled=true;
+  try{const r=await assetsNS.upload(f);const item={id:r.id,name:f.name};if(at!=null)dFiles[at]=item;else dFiles.push(item);drawDf()}catch(e){toast('Upload failed. Try again.')}
+  b.textContent='Add a photo or scan';b.disabled=false}
+$('#d-addf').onclick=()=>addDocFile(null,null);
+$('#d-files').addEventListener('click',e=>{const ed=e.target.closest('[data-dfed]'),rm=e.target.closest('[data-dfrm]');
+  if(ed){const i=+ed.dataset.dfed;addDocFile('/_blob/'+dFiles[i].id,i)}
+  if(rm){dFiles.splice(+rm.dataset.dfrm,1);drawDf()}});
 function openDoc(id){dEdit=id;dDelArm=false;const d=id?D.get(id):null;$('#ddT').textContent=d?'Edit document':'Add document';
   for(const[k,el]of[['title','#d-title'],['date','#d-date'],['place','#d-place'],['url','#d-url'],['img','#d-img'],['summary','#d-sum'],['repo','#d-repo']])$(el).value=d?d[k]:'';
-  $('#d-type').value=d&&d.type?d.type:'Other';dPs=d?[...d.people]:(P.get(dPerson)?[dPerson]:[]);drawDp();
+  $('#d-type').value=d&&d.type?d.type:'Other';dPs=d?[...d.people]:(P.get(dPerson)?[dPerson]:[]);drawDp();dFiles=d?(d.files||[]).map(f=>({...f})):[];drawDf();
   $('#ddDel').hidden=!d;$('#ddDel').textContent='Delete document';$('#dd').showModal();$('#d-title').focus()}
 $('#addDoc').onclick=()=>openDoc(null);
 $('#ddCancel').onclick=()=>$('#dd').close();
 $('#ddf').addEventListener('submit',e=>{e.preventDefault();const id=dEdit||('d'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
-  const d=dclean({title:$('#d-title').value.trim(),type:$('#d-type').value,date:$('#d-date').value.trim(),place:$('#d-place').value.trim(),url:$('#d-url').value.trim(),img:$('#d-img').value.trim(),summary:$('#d-sum').value.trim(),repo:$('#d-repo').value.trim(),people:dPs,files:dEdit&&D.get(dEdit)?D.get(dEdit).files:[]},id);
+  const d=dclean({title:$('#d-title').value.trim(),type:$('#d-type').value,date:$('#d-date').value.trim(),place:$('#d-place').value.trim(),url:$('#d-url').value.trim(),img:$('#d-img').value.trim(),summary:$('#d-sum').value.trim(),repo:$('#d-repo').value.trim(),people:dPs,files:dFiles},id);
   if(!d.title){$('#d-title').focus();return}d.updated=Date.now();D.set(id,d);renderLib();renderCard();$('#dd').close();toast('Saved document');
   if(dcol){const body={...d};delete body.id;enqueue(()=>dcol.doc(id).set(body))}else saveLocalDocs()});
 $('#ddDel').onclick=()=>{if(!dDelArm){dDelArm=true;$('#ddDel').textContent='Tap again to delete';return}
@@ -1346,15 +1365,19 @@ const timer=setTimeout(()=>{if(mode==='loading')$('#status').textContent='Still 
     $('#status').textContent='Saved to your tree automatically.';render()},
     e=>{clearTimeout(timer);if(mode!=='db')useLocal('Your saved tree could not be opened, so changes stay in this browser for now.');else $('#status').textContent='Lost the connection to your saved tree. Reload the page to reconnect.'});
 })();
-}
 
+async function editPortrait(p,src,btn){
+  const f=await PhotoEditor.open({title:'Photo of '+nm(p),aspect:4/5,src});if(!f)return;
+  if(btn)btn.textContent='Uploading…';toast('Uploading photo…');
+  try{const r=await assetsNS.upload(f);setPhoto(r.id,'50% 50%')}catch(err){toast('Upload failed. Try again.');if(btn)btn.textContent='Try again'}}
 function setPhoto(id,pos){const p=P.get(focus);if(!p)return;const c={...p,spouseIds:[...p.spouseIds],photo:id||'',photoPos:pos||'50% 25%'};writeAll([c])}
 document.addEventListener('click',e=>{const t=e.target;
   if(t.id==='phRm'){setPhoto('');return}
   if(t.id==='portrait'){const p=P.get(focus);if(!p?.photo)return;ivF={id:p.photo,name:nm(p)};$('#ivT').textContent=nm(p);const im=$('#ivI');im.src='/_blob/'+p.photo;im.alt=nm(p);$('#ivP').hidden=true;$('#iv').showModal();return}
-  if(t.id==='phUp'){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{const f=i.files&&i.files[0];if(!f||!assetsNS)return;t.textContent='Uploading…';try{const r=await assetsNS.upload(f);setPhoto(r.id)}catch(err){t.textContent='Upload failed, try again'}};i.click();return}
-  if(t.id==='ivP'){if(ivF&&P.get(focus)){setPhoto(ivF.id);$('#iv').close()}}
+  if(t.id==='phUp'||t.id==='phEd'){const p=P.get(focus);if(!p||!assetsNS||!window.PhotoEditor)return;editPortrait(p,t.id==='phEd'?'/_blob/'+p.photo:null,t);return}
+  if(t.id==='ivP'){const p=P.get(focus);if(ivF&&p){$('#iv').close();editPortrait(p,'/_blob/'+ivF.id)}}
 });
+}
 </script>
 </body>
 </html>
