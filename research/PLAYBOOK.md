@@ -99,17 +99,36 @@ document's `files`.
 
 ## Where to look
 
-Work from whatever tools this session has. Use the built-in browser on Todd's Mac if it's offered (it is signed
-in to FamilySearch, free account); otherwise web search and page fetches.
+Work from whatever tools this session has: web search and page fetches always; `curl` to the sites below (the
+environment allows them); the built-in browser on Todd's Mac when it's offered (signed in to free FamilySearch).
+All of these are free and need no sign-in. A 403 or a "checking your browser" page from a site means it is
+blocking automated visitors: move on, and say so in the summary. Never work around a bot check.
 
-- FamilySearch historical records (census, vital, naturalization, Ellis Island). Search API in the browser:
-  `/service/search/hr/v2/personas?q.givenName=..&q.surname=..`; `q.fatherSurname` finds married women;
-  `q.motherSurname` helps with Klatzkovsky variants (Clatcofski, Kotowski, Clark).
-- Ellis Island / Statue of Liberty foundation passenger records; ship lists 1890-1924.
-- Find a Grave and BillionGraves (gravestones, Hebrew names give the father's name).
-- Ohio county marriage records name both sets of parents: the best source for Ohio people.
-- Columbus Jewish Historical Society oral histories; Chronicling America newspapers; obituaries.
-- JewishGen for the Russian Empire towns (Dymer, Byshev, Taurage, Torchyn). It blocks automated browsers: skip it if it asks for a check.
+Reachable directly (checked 9 Dec 2026):
+
+- **archive.org**: scanned city directories, yearbooks, local histories. Full-text search: `https://archive.org/advancedsearch.php?q=...&output=json`.
+- **Chronicling America / Library of Congress** (`chroniclingamerica.loc.gov`, `www.loc.gov`): old newspapers; add `&fo=json` to loc.gov searches.
+- **Columbus Jewish Historical Society** (`www.columbusjewishhistory.org`): oral histories, obituaries, cemetery lists. The best source for the Columbus families.
+- **Yad Vashem names database** (`collections.yadvashem.org`): relatives who stayed in Europe.
+- **Ellis Island passenger records** (`heritage.statueofliberty.org`) and **Steve Morse's one-step tools** (`stevemorse.org`) for ship lists 1892-1924.
+- **FamilySearch** (`www.familysearch.org`): public pages and the catalog load; record search needs the browser on Todd's Mac. There: `/service/search/hr/v2/personas?q.givenName=..&q.surname=..`; `q.fatherSurname` finds married women; `q.motherSurname` helps with Klatzkovsky variants (Clatcofski, Kotowski, Clark).
+- **FreeBMD** (`www.freebmd.org.uk`): England and Wales births, marriages, deaths (Weisberg in London, Clayman in Wales).
+- **WikiTree and Geni** (`www.wikitree.com`, `www.geni.com`): shared trees. Leads only, `low` at most.
+- **Interment.net** (`www.interment.net`): cemetery transcriptions.
+- **Wikipedia and Wikimedia Commons**: town histories and period photos of places. They rate-limit; send a descriptive User-Agent and go slowly.
+
+Allowed but blocking automated visitors from the cloud (use web search results that quote them, or the browser on Todd's Mac):
+Find a Grave, BillionGraves, Legacy.com obituaries, Fulton History newspapers.
+
+Not reachable from the cloud yet, so use web search for them: the US National Archives catalog, Library and
+Archives Canada, the Ukrainian state archives (TsDIAK), Lithuanian archives (EAIS, ePaveldas), Gesher Galicia,
+JRI-Poland, Arolsen Archives, the US Holocaust Memorial Museum, JDC Archives, Ohio Memory.
+
+Sign-in sites (JewishGen, Ancestry) are out of scope for these runs. When a person's trail leads there (the
+Russian Empire towns: Dymer, Byshev, Taurage, Torchyn), say exactly what to search for in `leads`.
+
+Also: Ohio county marriage records name both sets of parents (the best source for Ohio people); gravestone
+Hebrew names give the father's name.
 
 What has been tried before is in the person's notes and earlier task summaries. Don't redo a dead end
 unless you have a new angle; say what you tried in the summary so the next pass doesn't repeat it.
