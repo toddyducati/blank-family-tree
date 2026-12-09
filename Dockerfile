@@ -10,6 +10,7 @@ ENV NODE_ENV=production DATA_DIR=/data PORT=8080
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json server.js ./
+COPY lib ./lib
 COPY public ./public
 COPY scripts ./scripts
 ARG APP_VERSION=dev

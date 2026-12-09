@@ -35,7 +35,19 @@ fatherId, motherId, spouseIds, exSpouseIds, partnerIds, notes, sources, story, p
 `docs`: title, type, date, place, url, img, repo, summary, people, files[{id,name}]).
 Files are served at `/_blob/{id}`.
 
-## Users
+## People, sign-in and roles
 
-The first admin comes from `ADMIN_EMAIL` / `ADMIN_PASSWORD` on first start.
-Admins add people with `POST /api/users` `{email,name,password,role:"admin"|"editor"|"viewer"}`.
+Admins manage everyone at **/manage** (People, Suggestions, Activity). Each person manages their own sign-in at **/account**.
+
+- **Inviting:** Invite someone (name, email, role) to get a private setup link. It works once and expires after 7 days. Send it by text or email.
+- **Sign-in:** every account needs a **passkey** (Face ID, Touch ID, Windows Hello, phone screen lock), or a **password plus an authenticator app** code.
+  On setup each person gets 10 one-time **recovery codes**. Passkeys use `SITE_DOMAIN` as the relying party, so they work on the bare domain and `www.`.
+- **Roles:** Viewer (look only), Contributor (suggests changes, which wait at /manage until an editor approves them),
+  Editor (changes the tree directly and approves suggestions), Admin (also manages people and access).
+- **Lost device:** use a recovery code, or an admin chooses *Reset their sign-in*, which turns off the person's old methods at once and gives a new setup link.
+- **Safety rails:** there is always at least one admin; sensitive actions (reset, remove, make admin, change your own sign-in) ask you to confirm with
+  your passkey or app code if you haven't in the last 15 minutes; sign-ins are rate limited; all access changes are in the Activity log.
+- Sessions last up to 90 days, ending after 14 days of no use. The research API's Bearer token is unchanged and acts as an editor.
+
+The first admin comes from `ADMIN_EMAIL` / `ADMIN_PASSWORD` when the database has no accounts. Accounts from the first version (password only)
+keep their password and are asked to add a passkey or authenticator app at their next sign-in.

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blank Family Tree · Family access</title>
+<link rel="stylesheet" href="/auth/assets/common.css">
+<style>
+.ppl{list-style:none;margin:0;padding:0}
+.ppl>li{display:grid;grid-template-columns:auto 1fr auto;gap:6px 14px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.ppl>li:first-child{border-top:0}
+.av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;background:var(--acc);font-size:15px}
+.ppl .who b{display:block}.ppl .who>span{font-size:14px;color:var(--mute);display:block;overflow:hidden;text-overflow:ellipsis}
+.ppl .meta{grid-column:2/4;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ppl .side{display:flex;gap:8px;align-items:center}
+.ppl select{width:auto;padding:6px 8px;font-size:14px}
+.grp{border:1px solid var(--line);border-radius:14px;padding:16px 18px}.grp+.grp{margin-top:14px}
+.item+.item{margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)}
+.link{font:14px ui-monospace,Menlo,monospace;word-break:break-all;background:var(--soft);border-radius:10px;padding:12px;user-select:all}
+.act{list-style:none;margin:0;padding:0;font-size:14px}.act li{display:grid;grid-template-columns:120px 1fr;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.act li:first-child{border-top:0}.act time{color:var(--mute)}
+@media (max-width:600px){.ppl>li{grid-template-columns:auto 1fr}.ppl .side{grid-column:1/3}.act li{grid-template-columns:1fr}}
+</style>
+</head><body>
+<main class="wrap">
+  <div class="top"><a class="brand" href="/" id="brand" style="margin:0"></a><div class="row"><a class="btn sm" href="/account">Your account</a><a class="btn sm" href="/">Back to the tree</a></div></div>
+  <h1>Family access</h1>
+  <div class="tabs" role="tablist" id="tabs" style="margin-top:14px"></div>
+  <div id="pane"></div>
+</main>
+<script src="/auth/assets/webauthn.js"></script>
+<script src="/auth/assets/common.js"></script>
+<script>
+(async () => {
+  const { $, esc, api, toast, when, icons, ROLES } = A;
+  $('#brand').innerHTML = icons.tree + '<span>Blank Family Tree</span>';
+  const me = await api('GET', '/auth/me').catch(() => { location.href = '/login'; });
+  const isAdmin = me.role === 'admin';
+  const TABS = [['review', 'Suggestions'], ...(isAdmin ? [['people', 'People'], ['activity', 'Activity']] : [])];
+  let tab = (location.hash.slice(1) && TABS.some(t => t[0] === location.hash.slice(1))) ? location.hash.slice(1) : (isAdmin ? 'people' : 'review');
+  let pending = 0, names = new Map();
+
+  async function counts() { try { pending = (await api('GET', '/api/changes/count')).pending; } catch (e) { } drawTabs(); }
+  function drawTabs() {
+    $('#tabs').innerHTML = TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" data-t="${k}">${l}${k === 'review' && pending ? `<span class="n">${pending}</span>` : ''}</button>`).join('');
+    document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', '#' + tab); drawTabs(); draw(); });
+  }
+  const draw = () => ({ people, review, activity })[tab]();
+
+  // ---------------- People ----------------
+  let users = [];
+  const initials = u => (u.name || u.email).split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+  async function people() {
+    users = await api('GET', '/api/admin/users');
+    const active = users.filter(u => u.status !== 'disabled'), off = users.filter(u => u.status === 'disabled');
+    const li = u => {
+      const methods = [u.passkeys ? `<span class="pill ok">${icons.key.replace('<svg', '<svg width="14" height="14"')} Passkey${u.passkeys > 1 ? ' ×' + u.passkeys : ''}</span>` : '', u.totp ? '<span class="pill ok">Authenticator app</span>' : '', u.password ? '<span class="pill">Password</span>' : ''].join('');
+      const status = u.status === 'disabled' ? '<span class="pill bad">Turned off</span>' : u.status === 'invited' ? `<span class="pill amber">${u.link ? (u.link.kind === 'reset' ? 'Reset, link expires ' : 'Invited, link expires ') + new Date(u.link.expires).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'Invite link expired'}</span>` : !u.strong ? '<span class="pill amber">Needs a second sign-in step</span>' : '';
+      const self = u.id === me.id;
+      return `<li data-id="${esc(u.id)}"><div class="av" style="background:hsl(${hue(u.email)} 35% 38%)">${esc(initials(u))}</div>
+        <div class="who"><b>${esc(u.name || u.email)}${self ? ' <span class="pill">You</span>' : ''}</b><span>${esc(u.email)}</span></div>
+        <div class="side">${self ? `<span class="pill ok">${ROLES[u.role].name}</span>` : `<select aria-label="Role for ${esc(u.name)}" data-role>${Object.entries(ROLES).map(([k, r]) => `<option value="${k}" ${k === u.role ? 'selected' : ''}>${r.name}</option>`).join('')}</select>
+          <div class="menu"><button class="btn sm" data-more aria-haspopup="true" aria-label="More for ${esc(u.name)}">•••</button><div hidden>
+            ${u.status === 'invited' ? '<button data-link>Make a new invite link</button>' : u.status === 'active' ? '<button data-reset>Reset their sign-in…</button>' : ''}
+            ${u.status === 'disabled' ? '<button data-on>Turn back on</button>' : '<button data-off>Turn off access</button>'}
+            <button class="danger" data-del>Remove</button></div></div>`}</div>
+        <div class="meta">${status}${methods}<span class="small mute">${u.lastSeen ? 'Active ' + esc(when(u.lastSeen)) : u.status === 'invited' ? 'Added ' + esc(when(u.created)) : ''}</span></div></li>`;
+    };
+    $('#pane').innerHTML = `<div class="card">
+      <div class="between"><div><h2>People</h2><p class="mute small" style="margin:4px 0 0">${active.length} ${active.length === 1 ? 'person' : 'people'} can use the family tree.</p></div><button class="btn main" id="inv">Invite someone</button></div>
+      <ul class="ppl" style="margin-top:10px">${active.map(li).join('')}</ul>
+      ${off.length ? `<h3 style="margin-top:20px">Turned off</h3><ul class="ppl">${off.map(li).join('')}</ul>` : ''}
+    </div>
+    <div class="card"><h3>What each role can do</h3><ul class="list" style="margin-top:6px">${Object.values(ROLES).map(r => `<li><div class="grow"><b>${r.name}</b><span class="small mute">${r.text}</span></div></li>`).join('')}</ul>
+    <p class="small mute" style="margin-top:10px">Everyone signs in with a passkey, or a password plus an authenticator app. Invite links work once and expire after 7 days.</p></div>`;
+    $('#inv').onclick = invite;
+    document.querySelectorAll('.ppl>li').forEach(el => {
+      const u = users.find(x => x.id === el.dataset.id); const q = s => el.querySelector(s);
+      if (q('[data-role]')) q('[data-role]').onchange = async e => {
+        const role = e.target.value;
+        if (role === 'admin' && !confirm(`Make ${u.name} an admin? They’ll be able to invite people and change everyone’s access.`)) { e.target.value = u.role; return; }
+        try { await api('PATCH', '/api/admin/users/' + u.id, { role }); toast(`${u.name} is now ${ROLES[role].name === 'Admin' ? 'an' : 'a'} ${ROLES[role].name.toLowerCase()}`); } catch (x) { toast(x.message, 6000); }
+        people();
+      };
+      const more = q('[data-more]'); if (more) { const m = more.nextElementSibling; more.onclick = e => { e.stopPropagation(); document.querySelectorAll('.menu>div').forEach(x => x !== m && (x.hidden = true)); m.hidden = !m.hidden; }; }
+      const act = (sel, fn) => { const b = q(sel); if (b) b.onclick = async () => { q('.menu>div').hidden = true; try { await fn(); } catch (x) { if (x.message !== 'Cancelled') toast(x.message, 6000); } people(); }; };
+      act('[data-link]', async () => showLink(u, await api('POST', `/api/admin/users/${u.id}/link`, {})));
+      act('[data-reset]', async () => { if (!confirm(`Reset ${u.name}’s sign-in?\n\nTheir passkeys, password, authenticator app and recovery codes stop working right away, and they’re signed out everywhere. You’ll get a new setup link to send them.`)) throw new Error('Cancelled'); showLink(u, await api('POST', `/api/admin/users/${u.id}/link`, {})); });
+      act('[data-off]', async () => { if (!confirm(`Turn off ${u.name}’s access? They’re signed out right away. You can turn it back on later.`)) throw new Error('Cancelled'); await api('PATCH', '/api/admin/users/' + u.id, { status: 'disabled' }); toast('Access turned off'); });
+      act('[data-on]', async () => { await api('PATCH', '/api/admin/users/' + u.id, { status: 'active' }); toast('Access turned back on'); });
+      act('[data-del]', async () => { if (!confirm(`Remove ${u.name} completely? Their edits stay in the tree’s history.`)) throw new Error('Cancelled'); await api('DELETE', '/api/admin/users/' + u.id); toast('Removed'); });
+    });
+  }
+  document.addEventListener('click', () => document.querySelectorAll('.menu>div').forEach(x => x.hidden = true));
+
+  function invite() {
+    const d = document.createElement('dialog');
+    d.innerHTML = `<form><h2>Invite someone</h2><p class="mute small" style="margin-top:6px">You’ll get a private link to send them. It works once and expires in 7 days.</p>
+      <label for="iN">Name</label><input id="iN" autocomplete="off" required>
+      <label for="iE">Email</label><input id="iE" type="email" autocomplete="off" required>
+      <label>What can they do?</label><div class="roles">${Object.entries(ROLES).map(([k, r]) => `<label><input type="radio" name="r" value="${k}" ${k === 'contributor' ? 'checked' : ''}><div><b>${r.name}</b><span>${r.text}</span></div></label>`).join('')}</div>
+      <div class="err" id="iErr"></div><div class="acts"><button class="btn" type="button" data-x>Cancel</button><button class="btn main">Create invite link</button></div></form>`;
+    document.body.appendChild(d); d.showModal();
+    d.querySelector('[data-x]').onclick = () => d.close(); d.onclose = () => d.remove();
+    d.querySelector('form').onsubmit = async e => {
+      e.preventDefault();
+      try { const r = await api('POST', '/api/admin/users', { name: $('#iN', d).value, email: $('#iE', d).value, role: d.querySelector('[name=r]:checked').value }); d.close(); showLink(r.user, r); people(); }
+      catch (x) { $('#iErr', d).textContent = x.message; }
+    };
+  }
+  function showLink(u, r) {
+    const first = (u.name || '').split(' ')[0] || 'there';
+    const msg = `Hi ${first}, here's your private link to the Blank family tree: ${r.url}\n\nIt sets up your sign-in (a passkey is easiest) and works once, within 7 days.`;
+    const d = document.createElement('dialog');
+    d.innerHTML = `<div class="dlg"><h2>${r.kind === 'invite' ? 'Send this link to ' : 'New setup link for '}${esc(u.name)}</h2>
+      <p class="mute small" style="margin-top:6px">Anyone with this link can set up ${esc(first)}’s sign-in, so send it straight to them (text or email). It works once and expires ${new Date(r.expires).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}. This is the only time it’s shown.</p>
+      <div class="link" style="margin-top:12px">${esc(r.url)}</div>
+      <div class="row" style="margin-top:14px"><button class="btn main sm" data-copy>Copy link</button><a class="btn sm" href="mailto:${encodeURIComponent(u.email)}?subject=${encodeURIComponent('Your invitation to the Blank family tree')}&body=${encodeURIComponent(msg)}">Email it</a>${navigator.share ? '<button class="btn sm" data-share>Share…</button>' : ''}<a class="btn sm" href="sms:?&body=${encodeURIComponent(msg)}">Text it</a></div>
+      <div class="acts"><button class="btn" data-x>Done</button></div></div>`;
+    document.body.appendChild(d); d.showModal(); d.onclose = () => d.remove();
+    d.querySelector('[data-x]').onclick = () => d.close();
+    d.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(r.url); toast('Link copied'); } catch (e) { toast('Select the link and copy it'); } };
+    const sh = d.querySelector('[data-share]'); if (sh) sh.onclick = () => navigator.share({ title: 'Blank family tree', text: msg }).catch(() => { });
+  }
+
+  // ---------------- Suggestions ----------------
+  const LABEL = { given: 'First names', surname: 'Surname', sex: 'Sex', bDate: 'Born', bPlace: 'Birthplace', dDate: 'Died', dPlace: 'Place of death', fatherId: 'Father', motherId: 'Mother', spouseIds: 'Spouses', exSpouseIds: 'Former spouses', partnerIds: 'Partners', notes: 'Notes', sources: 'Sources', story: 'Story', photo: 'Photo', photoPos: 'Photo framing', title: 'Title', type: 'Type', date: 'Date', place: 'Place', url: 'Link', img: 'Image link', repo: 'Held by', summary: 'Summary', people: 'People in it', files: 'Files' };
+  function val(k, v) {
+    if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return '<span class="mute">(empty)</span>';
+    if (/Id$/.test(k) || /Ids$/.test(k) || k === 'people') return esc([].concat(v).map(id => names.get(id) || id).join(', '));
+    if (k === 'photo') return `<img src="/_blob/${esc(v)}" alt="" style="max-width:120px;max-height:120px;border-radius:8px">`;
+    if (k === 'files') return [].concat(v).map(f => f && /\.(jpe?g|png|gif|webp)$/i.test(f.name || '') ? `<img src="/_blob/${esc(f.id)}" alt="" style="max-width:90px;max-height:90px;border-radius:6px;margin:2px">` : esc(f && f.name || '')).join(' ');
+    const s = typeof v === 'string' ? v : JSON.stringify(v);
+    return esc(s.length > 600 ? s.slice(0, 600) + '…' : s).replace(/\n/g, '<br>');
+  }
+  async function review() {
+    const [list, ppl] = await Promise.all([api('GET', '/api/changes'), api('GET', '/api/people')]);
+    names = new Map(ppl.docs.map(d => [d.id, [d.data.given, d.data.surname].filter(Boolean).join(' ') || d.id]));
+    pending = list.length; drawTabs();
+    const done = await api('GET', '/api/changes?status=done');
+    $('#pane').innerHTML = `<div class="card"><h2>Suggestions waiting</h2><p class="mute small" style="margin:4px 0 14px">Contributors’ changes show in the tree once you approve them.</p>
+      ${list.length ? list.map(g => `<div class="grp" data-g="${esc(g.group)}"><div class="between"><div><b>${esc(g.by.name || g.by.email)}</b> <span class="mute small">${esc(when(g.at))}</span></div></div>
+        ${g.items.map(i => `<div class="item"><b>${i.kind === 'new' ? 'New ' : i.kind === 'delete' ? 'Delete ' : 'Change to '}${i.coll === 'people' ? 'person' : 'document'}: ${esc(i.title)}</b>
+          ${i.kind === 'delete' ? '' : `<table class="diff"><tbody>${Object.entries(i.diff).map(([k, [a, b]]) => `<tr><th>${esc(LABEL[k] || k)}</th>${i.kind === 'new' ? '' : `<td class="old">${val(k, a)}</td>`}<td class="new">${val(k, b)}</td></tr>`).join('')}</tbody></table>`}
+          ${i.flags.map(f => `<p class="flag">⚠ ${esc(f)}</p>`).join('')}</div>`).join('')}
+        <div class="row" style="margin-top:14px"><button class="btn main sm" data-ok>Approve</button><button class="btn sm" data-no>Decline</button></div></div>`).join('')
+        : '<div class="empty">Nothing waiting. When contributors suggest changes, they’ll appear here.</div>'}</div>
+      ${done.length ? `<div class="card"><h3>Recently reviewed</h3><ul class="list" style="margin-top:6px">${done.slice(0, 20).map(g => `<li><div class="grow"><b>${esc(g.items.map(i => i.title).join(', '))}</b><span class="small mute">From ${esc(g.by.name || g.by.email)} · ${g.status === 'approved' ? 'approved' : 'declined'} by ${esc(g.decidedBy)} ${esc(when(g.decidedAt))}</span></div><span class="pill ${g.status === 'approved' ? 'ok' : 'bad'}">${g.status === 'approved' ? 'Approved' : 'Declined'}</span></li>`).join('')}</ul></div>` : ''}`;
+    document.querySelectorAll('.grp').forEach(el => {
+      const g = el.dataset.g;
+      el.querySelector('[data-ok]').onclick = async () => { try { await api('POST', `/api/changes/${encodeURIComponent(g)}/approve`, {}); toast('Approved and added to the tree'); } catch (x) { toast(x.message, 6000); } review(); };
+      el.querySelector('[data-no]').onclick = async () => { const note = prompt('Decline this suggestion. Add a note for them? (optional)', ''); if (note === null) return; try { await api('POST', `/api/changes/${encodeURIComponent(g)}/reject`, { note }); toast('Declined'); } catch (x) { toast(x.message, 6000); } review(); };
+    });
+  }
+
+  // ---------------- Activity ----------------
+  async function activity() {
+    const rows = await api('GET', '/api/admin/audit');
+    $('#pane').innerHTML = `<div class="card"><h2>Recent activity</h2><p class="mute small" style="margin:4px 0 14px">Sign-ins, access changes and reviews, newest first.</p>
+      ${rows.length ? `<ul class="act">${rows.map(r => `<li><time datetime="${esc(r.at)}" title="${esc(new Date(r.at).toLocaleString())}">${esc(when(r.at))}</time><div><b>${esc(r.actor || r.target || 'Someone')}</b> ${esc(r.action)}${r.target && r.target !== r.actor ? ' <b>' + esc(r.target) + '</b>' : ''}${r.detail ? ' <span class="mute">· ' + esc(r.detail) + '</span>' : ''}${r.ip ? ` <span class="mute small">· ${esc(r.ip)}</span>` : ''}</div></li>`).join('')}</ul>` : '<div class="empty">No activity yet.</div>'}</div>`;
+  }
+
+  window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (TABS.some(t => t[0] === h) && h !== tab) { tab = h; drawTabs(); draw(); } });
+  drawTabs(); counts(); draw();
+})();
+</script>
+</body></html>
