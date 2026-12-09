@@ -97,9 +97,24 @@ app.get('/healthz', (req, res) => res.json({ ok: true, version: process.env.APP_
 
 // Accounts, sign-in and roles (lib/auth.js); suggested changes from contributors (lib/review.js)
 const mail = require('./lib/mail')({ db, SECRET, now });
-const { need, current, audit, recent, prefs, homeInfo } = require('./lib/auth')({ app, db, SECRET, API_TOKEN, now, mail });
+const { need, current, audit, recent, prefs, homeInfo, addBearer } = require('./lib/auth')({ app, db, SECRET, API_TOKEN, now, mail });
 require('./lib/mail').routes({ app, need, mail, recent, audit });
-const { propose } = require('./lib/review')({ app, db, need, audit, now, qGet, writeRecord, deleteRecord, announce, validId, cleanData, COLLECTIONS, mail, prefs });
+// Automatic research: research keys, vetting, confidence ratings, the research queue (lib/research.js)
+const research = require('./lib/research')({ app, db, SECRET, need, audit, now, qGet, qList, writeRecord, announce, validId, cleanData, addBearer, recent, mail });
+const { propose } = require('./lib/review')({ app, db, need, audit, now, qGet, writeRecord, deleteRecord, announce, validId, cleanData, COLLECTIONS, mail, prefs, research });
+
+// One write from a signed-in person, the old API token or the research assistant.
+// The assistant's writes are vetted; a person's edits mark changed ratings stale and queue research on them.
+const label = u => u.research ? 'research assistant' : u.email;
+function saveOne(user, c, id, mode, data, ifVersion) {
+  if (user.research) return writeRecord(c, id, research.vet(c, id, mode, data, 'Research assistant'), label(user), 'set', ifVersion);
+  const cur = qGet.get(c, id), before = cur ? JSON.parse(cur.data) : null;
+  const next = mode === 'merge' && before ? { ...before, ...data } : data;
+  if (c === 'people') research.markStale(before, next, user.name || user.email);
+  const r = writeRecord(c, id, mode === 'merge' && before ? next : data, label(user), mode === 'merge' && before ? 'set' : mode, ifVersion);
+  if (!user.api) research.noteChange(c, id, before, JSON.parse(r.data), user.name || user.email);
+  return r;
+}
 
 // Sign-in and account pages
 const page = f => (req, res) => res.sendFile(path.join(__dirname, 'public', f), { headers: { 'Cache-Control': 'no-cache' } });
@@ -123,29 +138,31 @@ function write(mode) {
     if (!validId(req.params.id)) return res.status(400).json({ error: 'bad id' });
     try {
       if (req.user.role === 'contributor') return res.status(202).json(propose(req, c, req.params.id, mode, cleanData(req.body)));
-      const r = writeRecord(c, req.params.id, cleanData(req.body), req.user.email, mode, req.query.ifVersion ?? req.get('If-Match') ?? null);
+      const r = saveOne(req.user, c, req.params.id, mode, cleanData(req.body), req.query.ifVersion ?? req.get('If-Match') ?? null);
       announce(c); res.json(out(r));
     } catch (e) { res.status(e.status || 400).json({ error: e.message, current: e.current }); }
   };
 }
 app.put('/api/:coll/:id', need('contributor'), write('set'));
 app.patch('/api/:coll/:id', need('contributor'), write('merge'));
-app.delete('/api/:coll/:id', (req, res, next) => COLLECTIONS.has(req.params.coll) ? next() : next('route'), need('contributor'), (req, res) => { const c = coll(req, res); if (!c) return; if (req.user.role === 'contributor') return res.status(202).json(propose(req, c, req.params.id, 'delete')); const ok = deleteRecord(c, req.params.id, req.user.email); if (ok) announce(c); res.json({ ok }); });
+app.delete('/api/:coll/:id', (req, res, next) => COLLECTIONS.has(req.params.coll) ? next() : next('route'), need('contributor'), (req, res) => { const c = coll(req, res); if (!c) return; if (req.user.role === 'contributor') return res.status(202).json(propose(req, c, req.params.id, 'delete')); if (req.user.research) return res.status(403).json({ error: 'the research assistant can’t delete records; explain the problem in the task summary instead' }); const ok = deleteRecord(c, req.params.id, req.user.email); if (ok) announce(c); res.json({ ok }); });
 
 // Bulk write for the research API: [{coll,id,op:'set'|'merge'|'delete',data,ifVersion}]
-app.post('/api/batch', need('editor'), (req, res) => {
+app.post('/api/batch', need('contributor'), (req, res) => {
+  if (req.user.role === 'contributor') return res.status(403).json({ error: 'not allowed' });
   const ops = req.body && req.body.ops; if (!Array.isArray(ops) || ops.length > 500) return res.status(400).json({ error: 'ops must be an array of up to 500' });
   const touched = new Set();
   try {
     const results = db.transaction(() => ops.map(o => {
       if (!COLLECTIONS.has(o.coll) || !validId(o.id)) throw Object.assign(new Error('bad coll/id ' + o.coll + '/' + o.id), { status: 400 });
       touched.add(o.coll);
-      if (o.op === 'delete') return { id: o.id, deleted: deleteRecord(o.coll, o.id, req.user.email) };
-      const r = writeRecord(o.coll, o.id, cleanData(o.data), req.user.email, o.op === 'merge' ? 'merge' : 'set', o.ifVersion ?? null);
+      if (o.op === 'delete') { if (req.user.research) throw Object.assign(new Error('the research assistant can’t delete records'), { status: 403 }); return { id: o.id, deleted: deleteRecord(o.coll, o.id, req.user.email) }; }
+      let r; try { r = saveOne(req.user, o.coll, o.id, o.op === 'merge' ? 'merge' : 'set', cleanData(o.data), o.ifVersion ?? null); }
+      catch (e) { e.message = `${o.coll}/${o.id}: ${e.message}`; throw e; }
       return { id: o.id, version: r.version };
     }))();
     touched.forEach(announce); res.json({ results });
-  } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+  } catch (e) { res.status(e.status || 400).json({ error: e.message, current: e.current }); }
 });
 
 app.get('/api/history/:coll/:id', need('viewer'), (req, res) => res.json(db.prepare('SELECT op,data,at,by FROM history WHERE coll=? AND id=? ORDER BY seq DESC LIMIT 50').all(req.params.coll, req.params.id).map(h => ({ ...h, data: JSON.parse(h.data) }))));

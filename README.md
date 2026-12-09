@@ -35,6 +35,33 @@ fatherId, motherId, spouseIds, exSpouseIds, partnerIds, notes, sources, story, p
 `docs`: title, type, date, place, url, img, repo, summary, people, files[{id,name}]).
 Files are served at `/_blob/{id}`.
 
+## Automatic research
+
+Research runs as a Claude scheduled task ("Family tree research") in its own cloud environment ("Family research").
+It works through a queue kept here (`lib/research.js`), following `research/PLAYBOOK.md` (served to it at `/api/research/playbook`).
+
+- **What gets queued:** a person added or a fact changed by someone in the app, including approved suggestions (`verify`);
+  "Research … now" on a person's page (`manual`); the weekly pass on the thinnest branches (`branch`, default Sunday, 5 people);
+  and, once, everyone not yet rated, 12 at a time (`rate`). Living relatives aren't queued.
+- **Starting:** when tasks wait, the server calls the scheduled task's API trigger (saved encrypted at **/manage → Research**),
+  two minutes after the last change and at most every 20 minutes. The scheduled task also runs daily as a backstop.
+- **Signing in:** a research key (`rk_…`) made at /manage → Research, stored only as a hash. The cloud environment adds it to every
+  request to the site as the `X-Research-Key` header (a network secret), so it never appears in a chat or a log. Revoke it there too.
+- **What the key can do:** read everything; add and change people and documents; upload files; claim and close research tasks.
+  Not: delete, approve suggestions, manage accounts or settings. Its writes are vetted: every changed fact needs a confidence
+  level and at least one source; a better-rated fact can't be replaced by a weaker one; living people get names and family links only.
+- **Confidence:** people have `facts` by group (`name`, `birth`, `death`, `parents`, `spouses`), each
+  `{level: confirmed|high|medium|low|conflict, sources:[{title,url}], note, checked, by}`. When someone edits a rated fact
+  it is marked `stale` and queued to be checked again. The tree shows a badge on each fact, "How sure are we?" on each person,
+  what research found on the research panel, and a confidence summary on Insights.
+
+| Call (research key) | What it does |
+|---|---|
+| `POST /api/research/next` | claim the next task, with the people, their close family and documents (204 when empty) |
+| `POST /api/research/tasks/{id}/done` `{summary, changed, leads, sources}` | close it; the summary shows on the person's page |
+| `POST /api/research/tasks/{id}/fail` `{summary}` | give it back (failed after 3 tries) |
+| `GET /api/research/thin?limit=` | the thinnest branches and what each is missing |
+
 ## People, sign-in and roles
 
 Admins manage everyone at **/manage** (People, Suggestions, Activity). Each person manages their own sign-in at **/account**.
@@ -47,7 +74,7 @@ Admins manage everyone at **/manage** (People, Suggestions, Activity). Each pers
 - **Lost device:** use a recovery code, or an admin chooses *Reset their sign-in*, which turns off the person's old methods at once and gives a new setup link.
 - **Safety rails:** there is always at least one admin; sensitive actions (reset, remove, make admin, change your own sign-in) ask you to confirm with
   your passkey or app code if you haven't in the last 15 minutes; sign-ins are rate limited; all access changes are in the Activity log.
-- Sessions last up to 90 days, ending after 14 days of no use. The research API's Bearer token is unchanged and acts as an editor.
+- Sessions last up to 90 days, ending after 14 days of no use. The old `API_TOKEN` Bearer token still works and acts as an editor; automatic research uses its own key (above).
 
 ## Email
 

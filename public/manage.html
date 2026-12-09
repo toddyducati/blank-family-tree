@@ -23,6 +23,8 @@
 .tp-o,.tp-sel{display:flex;flex-direction:column;gap:1px;width:100%;text-align:left;padding:9px 12px;margin-bottom:6px;border:1px solid var(--line);border-radius:10px;background:var(--card,transparent);color:inherit;font:inherit;cursor:pointer;min-height:46px}
 .tp-o:hover{border-color:var(--acc)}.tp-o small,.tp-sel small{font-size:13px;opacity:.72;display:block}
 .tp-sel{flex-direction:row;justify-content:space-between;align-items:center;cursor:default;border-color:var(--acc);border-width:2px}
+.rq{list-style:none;margin:0;padding:0}.rq li{padding:12px 0;border-top:1px solid var(--line)}.rq li:first-child{border-top:0}.rq p{margin:4px 0;white-space:pre-wrap}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:block!important;columns:auto!important}.steps>li{display:block;max-width:640px;counter-increment:s;position:relative;padding:0 0 0 38px;margin:18px 0}.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:var(--soft)}
 .tp-q{margin-top:2px}.tp-q[hidden],.tp-res[hidden]{display:none}.ppl .meta .lk{font-size:13px}
 </style>
 </head><body>
@@ -40,7 +42,7 @@
   $('#brand').innerHTML = icons.tree + '<span>Blank Family Tree</span>';
   const me = await api('GET', '/auth/me').catch(() => { location.href = '/login'; });
   const isAdmin = me.role === 'admin';
-  const TABS = [['review', 'Suggestions'], ...(isAdmin ? [['people', 'People'], ['email', 'Email'], ['activity', 'Activity']] : [])];
+  const TABS = [['review', 'Suggestions'], ['research', 'Research'], ...(isAdmin ? [['people', 'People'], ['email', 'Email'], ['activity', 'Activity']] : [])];
   let tab = (location.hash.slice(1) && TABS.some(t => t[0] === location.hash.slice(1))) ? location.hash.slice(1) : (isAdmin ? 'people' : 'review');
   let pending = 0, names = new Map();
 
@@ -49,7 +51,7 @@
     $('#tabs').innerHTML = TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" data-t="${k}">${l}${k === 'review' && pending ? `<span class="n">${pending}</span>` : ''}</button>`).join('');
     document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', '#' + tab); drawTabs(); draw(); });
   }
-  const draw = () => ({ people, review, activity, email })[tab]();
+  const draw = () => ({ people, review, activity, email, research })[tab]();
   let mailReady = false;
   if (isAdmin) api('GET', '/api/admin/mail').then(m => { mailReady = m.ready; }).catch(() => { });
 
@@ -264,6 +266,72 @@
     $('#mf').onsubmit = async e => { e.preventDefault(); $('#mErr').textContent = ''; try { await api('PUT', '/api/admin/mail', body()); toast('Email settings saved'); email(); } catch (x) { $('#mErr').textContent = x.message; } };
     $('#mTest').onclick = async e => { const b = e.currentTarget; b.disabled = true; b.textContent = 'Sending…'; $('#mErr').textContent = '';
       try { const r = await api('POST', '/api/admin/mail/test', body()); toast('Sent to ' + r.to + '. Email is on and these settings are saved.', 6000); await email(); return; } catch (x) { $('#mErr').textContent = x.message; } finally { b.disabled = false; b.textContent = 'Send me a test email'; } };
+  }
+
+  // ---------------- Research ----------------
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  // weekly time is kept in UTC on the server; show and pick it in this browser's time
+  const toLocal = (d, h) => { const t = new Date(Date.UTC(2023, 0, 1 + d, h)); return [t.getDay(), t.getHours()]; };
+  const toUTC = (d, h) => { const t = new Date(2023, 0, 1 + d, h); return [t.getUTCDay(), t.getUTCHours()]; };
+  const hourName = h => new Date(2023, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
+  async function research() {
+    const [q, c] = await Promise.all([api('GET', '/api/research/queue'), isAdmin ? api('GET', '/api/admin/research') : null]);
+    const KIND = { verify: 'Check a change', manual: 'Asked for', branch: 'Weekly thin branch', rate: 'First rating' };
+    const ST = { queued: 'Waiting', working: 'Working now', done: 'Done', failed: 'Couldn’t finish', cancelled: 'Cancelled' };
+    const task = t => `<li><div class="between"><b>${esc(t.names.join(', '))}</b><span class="pill ${t.status === 'working' ? 'ok' : t.status === 'failed' ? 'bad' : ''}">${ST[t.status] || t.status}</span></div>
+      <div class="small mute">${KIND[t.kind] || t.kind} · ${esc(when(t.finishedAt || t.createdAt))}${t.attempts > 1 ? ' · try ' + t.attempts : ''}</div>
+      <p class="small">${esc(t.status === 'done' || t.status === 'failed' ? t.summary || '' : t.reason || '')}</p>
+      ${t.status === 'queued' ? `<button class="btn sm" data-cancel="${t.id}">Cancel</button>` : ''}</li>`;
+    const live = c && c.keys.filter(k => !k.revoked_at);
+    const ready = c && live.length && live.some(k => k.last_used_at);
+    const setup = !c ? '' : `<div class="card">
+      <div class="between"><div><h2>Automatic research</h2><p class="mute small" style="margin:4px 0 0">The research assistant checks people when they are added or changed, rates every fact against records, and works on the thinnest branches each week. What it finds goes straight into the tree, with its sources.</p></div>
+        <span class="pill ${ready && c.fireUrl ? 'ok' : 'amber'}">${ready && c.fireUrl ? 'On' : 'Needs setup'}</span></div>
+      <ol class="steps">
+        <li><h3 style="margin:0">Research key</h3>
+          <p class="small mute" style="margin:4px 0 8px">The research assistant’s own sign-in. It can add and rate facts with sources, but can’t delete anything, change accounts or approve suggestions. Claude’s cloud environment sends it with each request, so it never appears in a chat.</p>
+          ${live.length ? `<ul class="rq">${live.map(k => `<li class="between"><div><b>${esc(k.name)}</b> <span class="mute small">…${esc(k.hint)}</span><div class="small mute">Made ${esc(when(k.created_at))} · ${k.last_used_at ? 'last used ' + esc(when(k.last_used_at)) : 'not used yet'}</div></div><button class="btn sm" data-revoke="${esc(k.id)}">Revoke</button></li>`).join('')}</ul>` : ''}
+          <div id="newKey"></div>
+          <button class="btn ${live.length ? '' : 'main'}" id="mkKey" style="margin-top:8px">${live.length ? 'Make a new key' : 'Make the research key'}</button></li>
+        <li><h3 style="margin:0">Start research right away</h3>
+          <p class="small mute" style="margin:4px 0 8px">Paste the API trigger address and token from the Claude scheduled task “Family tree research” (claude.ai/code/routines → the task → Add another trigger → API → Generate token). Without it, research still runs once a day.</p>
+          <form id="rf" autocomplete="off"><label for="rUrl">API trigger address</label><input id="rUrl" value="${esc(c.fireUrl)}" placeholder="https://api.anthropic.com/v1/claude_code/routines/trig_…/fire" spellcheck="false">
+          <label for="rTok">Token</label><input id="rTok" type="password" autocomplete="new-password" placeholder="${c.hasToken ? 'Saved (paste to replace)' : 'sk-ant-…'}">
+          <label style="display:flex;gap:10px;align-items:center;font-weight:600;margin-top:12px"><input type="checkbox" id="rAuto" style="width:auto;accent-color:var(--acc)" ${c.auto ? 'checked' : ''}> Start research automatically when something is waiting</label>
+          <div class="err" id="rErr"></div>
+          <div class="row" style="margin-top:12px"><button class="btn main" type="submit">Save</button><button class="btn" type="button" id="rGo" ${c.fireUrl && c.hasToken ? '' : 'disabled'}>Start a research run now</button></div></form>
+          ${c.lastFire ? `<p class="small mute" style="margin-top:8px">Last started ${esc(when(c.lastFire))}: ${c.lastFireResult?.ok ? 'OK' + (c.lastFireResult.session ? ` · <a href="${esc(c.lastFireResult.session)}" target="_blank" rel="noopener">watch it</a>` : '') : esc(c.lastFireResult?.error || c.lastFireResult?.skipped || '')}</p>` : ''}</li>
+        <li><h3 style="margin:0">Weekly pass on the thinnest branches</h3>
+          ${(() => { const [d, h] = toLocal(+c.weeklyDay, +c.weeklyHour); return `<div class="grid2" style="margin-top:6px"><div><label for="wDay">Day</label><select id="wDay">${DAYS.map((n, i) => `<option value="${i}" ${i === d ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+            <div class="grid2" style="margin:0"><div><label for="wHr">Time</label><select id="wHr">${[...Array(24).keys()].map(i => `<option value="${i}" ${i === h ? 'selected' : ''}>${hourName(i)}</option>`).join('')}</select></div>
+            <div><label for="wN">People</label><input id="wN" inputmode="numeric" value="${esc(c.perWeek)}"></div></div></div>`; })()}
+          <label style="display:flex;gap:10px;align-items:center;font-weight:600;margin-top:12px"><input type="checkbox" id="wOn" style="width:auto;accent-color:var(--acc)" ${c.weekly ? 'checked' : ''}> Pick the thinnest branches every week</label>
+          <p class="small mute" style="margin:6px 0 0">Thinnest = missing parents, dates or sources, or rated low, with direct ancestors of family members counted double. ${c.lastWeekly ? 'Last pass ' + esc(when(c.lastWeekly)) + '.' : ''}</p>
+          <div class="row" style="margin-top:12px"><button class="btn" id="wSave">Save</button><button class="btn" id="wNow">Run the weekly pass now</button></div></li>
+      </ol></div>`;
+    $('#pane').innerHTML = setup + `<div class="card"><h2>Research queue</h2><p class="mute small" style="margin:4px 0 14px">${q.open.length ? q.open.length + ' waiting or in progress.' : 'Nothing waiting.'} ${q.counts.done ? q.counts.done + ' done so far.' : ''}</p>
+      ${q.open.length ? `<ul class="rq">${q.open.map(task).join('')}</ul>` : ''}
+      ${q.done.length ? `<h3 style="margin-top:18px">Recently finished</h3><ul class="rq">${q.done.slice(0, 30).map(task).join('')}</ul>` : ''}</div>`;
+    document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { await api('DELETE', '/api/research/tasks/' + b.dataset.cancel); research(); });
+    if (!c) return;
+    document.querySelectorAll('[data-revoke]').forEach(b => b.onclick = async () => { if (!confirm('Revoke this key? Research stops until a new key is set up in Claude.')) return; await api('DELETE', '/api/admin/research/keys/' + b.dataset.revoke); toast('Key revoked'); research(); });
+    $('#mkKey').onclick = async () => {
+      try {
+        const k = await api('POST', '/api/admin/research/keys', { name: 'Research assistant' });
+        $('#newKey').innerHTML = `<div class="note" style="margin-top:10px"><b>Copy this now: it is shown only once.</b>
+          <div class="link" style="margin:8px 0">${esc(k.key)}</div>
+          In Claude, open the project’s settings → <b>Cloud environment</b> → the gear beside <b>Family research</b> → <b>Network secrets</b>, and add one:
+          <ul style="margin:6px 0 0;padding-left:18px"><li>Host: <b>${esc(c.site || location.hostname)}</b></li><li>Header: <b>X-Research-Key</b></li><li>Value: the key above</li></ul>
+          Don’t paste it into a chat. ${live.length ? 'Once it works, revoke the old key.' : ''}</div>`;
+        $('#mkKey').remove();
+      } catch (x) { toast(x.message, 6000); }
+    };
+    $('#rf').onsubmit = async e => { e.preventDefault(); $('#rErr').textContent = '';
+      try { await api('PUT', '/api/admin/research', { fireUrl: $('#rUrl').value, fireToken: $('#rTok').value || undefined, auto: $('#rAuto').checked }); toast('Saved'); research(); } catch (x) { $('#rErr').textContent = x.message; } };
+    $('#rGo').onclick = async e => { e.currentTarget.disabled = true; try { const r = await api('POST', '/api/admin/research/start', {}); toast(r.fire.ok ? 'Started. It shows in Claude in a moment.' : (r.fire.error || r.fire.skipped), 7000); } catch (x) { toast(x.message, 6000); } research(); };
+    const weekly = () => { const [d, h] = toUTC(+$('#wDay').value, +$('#wHr').value); return { weekly: $('#wOn').checked, weeklyDay: d, weeklyHour: h, perWeek: +$('#wN').value || 5 }; };
+    $('#wSave').onclick = async () => { try { await api('PUT', '/api/admin/research', weekly()); toast('Saved'); research(); } catch (x) { toast(x.message, 6000); } };
+    $('#wNow').onclick = async () => { try { await api('PUT', '/api/admin/research', weekly()); const r = await api('POST', '/api/admin/research/start', { weekly: true }); toast(`Queued ${r.queued} ${r.queued === 1 ? 'person' : 'people'}.` + (r.fire.ok ? ' Research is starting.' : ''), 6000); } catch (x) { toast(x.message, 6000); } research(); };
   }
 
   // ---------------- Activity ----------------

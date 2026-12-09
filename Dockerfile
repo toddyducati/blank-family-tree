@@ -13,6 +13,7 @@ COPY package.json server.js ./
 COPY lib ./lib
 COPY public ./public
 COPY scripts ./scripts
+COPY research ./research
 ARG APP_VERSION=dev
 ENV APP_VERSION=$APP_VERSION
 RUN mkdir -p /data && chown node:node /data

@@ -224,6 +224,18 @@ html.lock{overflow:hidden}
 .facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:14px 0}
 .facts dt{color:var(--mute)}
 .facts dd{margin:0}
+.cf{display:inline-flex;align-items:center;gap:5px;margin-left:8px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;line-height:20px;border:1px solid currentColor;white-space:nowrap;vertical-align:1px;cursor:help}
+.cf::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+.cf-confirmed{color:light-dark(#1f7a4d,#5fd39a)}.cf-high{color:light-dark(#22609a,#78b4f0)}.cf-medium{color:light-dark(#8a5d00,#e0b14a)}.cf-low{color:light-dark(#b0461c,#ff9a6b)}.cf-conflict{color:light-dark(#9c2f77,#f08ad0)}.cf-none{color:var(--mute);border-style:dashed}.cf-stale{border-style:dashed}
+.sure{margin:4px 0 14px;border:1px solid var(--line);border-radius:12px;padding:0 14px}.sure summary{cursor:pointer;padding:10px 0;font-weight:600}
+.sure ul{list-style:none;margin:0 0 12px;padding:0}.sure li{padding:8px 0;border-top:1px solid var(--line)}.sure li b{margin-right:4px}
+.sure .src{display:block;font-size:14px;margin-top:3px}.sure .src a{color:var(--leaf)}.sure small{color:var(--mute)}
+.ar{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 16px;background:var(--sage)}.ar h3{margin:0 0 6px}
+.ar ol{list-style:none;margin:8px 0 0;padding:0}.ar li{padding:10px 0;border-top:1px solid var(--line)}.ar li:first-child{border-top:0}
+.ar .st{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}.ar .st.on{color:var(--leaf)}
+.ar p{margin:4px 0}.ar ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+.cfbar{display:flex;height:22px;border-radius:8px;overflow:hidden;margin:10px 0}.cfbar i{display:block;height:100%}
+.cfk{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px}.cfk span{display:inline-flex;align-items:center;gap:6px}.cfk span::before{content:'';width:10px;height:10px;border-radius:3px;background:var(--c)}
 .fam{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:14px 20px;margin-top:18px}
 .fam h4{margin:0 0 4px;font-size:14px;color:var(--mute)}
 .chip{display:inline-flex;align-items:center;min-height:36px;margin:0 6px 6px 0;padding:4px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:15px}
@@ -606,7 +618,25 @@ const THIS_YEAR=new Date().getFullYear();
 let assetsNS=null,P=new Map(),focus='',mode='loading',col=null,downloads=null,q=Promise.resolve(),formSp=[],editId=null,ctx=null,undo=null,delArm=false;
 
 const str=v=>typeof v==='string'?v.slice(0,8000):'';
-function clean(d,id){const o={id};for(const k of F)o[k]=str(d&&d[k]);o.spouseIds=Array.isArray(d&&d.spouseIds)?d.spouseIds.filter(x=>typeof x==='string'):[];o.exSpouseIds=Array.isArray(d&&d.exSpouseIds)?d.exSpouseIds.filter(x=>typeof x==='string'):[];o.photo=/^[A-Za-z0-9_-]{1,80}$/.test(d?.photo||'')?d.photo:'';o.photoPos=/^[0-9]{1,3}% [0-9]{1,3}%$/.test(d?.photoPos||'')?d.photoPos:'50% 25%';o.partnerIds=Array.isArray(d&&d.partnerIds)?d.partnerIds.filter(x=>typeof x==='string'):[];o.story=typeof d?.story==='string'?d.story.slice(0,40000):'';o.updated=typeof d?.updated==='number'?d.updated:0;return o}
+function clean(d,id){const o={id};for(const k of F)o[k]=str(d&&d[k]);o.spouseIds=Array.isArray(d&&d.spouseIds)?d.spouseIds.filter(x=>typeof x==='string'):[];o.exSpouseIds=Array.isArray(d&&d.exSpouseIds)?d.exSpouseIds.filter(x=>typeof x==='string'):[];o.photo=/^[A-Za-z0-9_-]{1,80}$/.test(d?.photo||'')?d.photo:'';o.photoPos=/^[0-9]{1,3}% [0-9]{1,3}%$/.test(d?.photoPos||'')?d.photoPos:'50% 25%';o.partnerIds=Array.isArray(d&&d.partnerIds)?d.partnerIds.filter(x=>typeof x==='string'):[];o.story=typeof d?.story==='string'?d.story.slice(0,40000):'';o.updated=typeof d?.updated==='number'?d.updated:0;o.facts=cfClean(d?.facts);return o}
+/* ---------- confidence ratings (set by the research assistant; people's edits mark them stale) ---------- */
+const FG={name:'Name',birth:'Birth',death:'Death',parents:'Parents',spouses:'Marriages'};
+const FGF={name:['given','surname'],birth:['bDate','bPlace'],death:['dDate','dPlace'],parents:['fatherId','motherId'],spouses:['spouseIds','exSpouseIds','partnerIds']};
+const LV={confirmed:['Confirmed','Two or more original records agree',4],high:['High','An original or official record',3],medium:['Medium','An indexed record, obituary, oral history or family book',2],low:['Low','A shared online tree, second-hand memory or an inference',1],conflict:['Disputed','The sources disagree: see the note',0]};
+const LVC={confirmed:'#1f9d5c',high:'#2f7fc8',medium:'#d39b1d',low:'#e0703f',conflict:'#c04a96',none:'#9aa8a0'};
+function cfClean(f){const o={};if(!f||typeof f!=='object'||Array.isArray(f))return o;for(const g in FG){const x=f[g];if(!x||typeof x!=='object'||!LV[x.level])continue;
+  o[g]={level:x.level,sources:(Array.isArray(x.sources)?x.sources:[]).filter(s=>s&&typeof s.title==='string').slice(0,20).map(s=>({title:s.title.slice(0,300),...(/^https?:\/\//.test(s.url||'')?{url:String(s.url).slice(0,1000)}:{}),...(s.kind?{kind:String(s.kind).slice(0,40)}:{})})),note:typeof x.note==='string'?x.note.slice(0,2000):'',checked:typeof x.checked==='string'?x.checked:'',by:typeof x.by==='string'?x.by:'',...(x.stale?{stale:true,staleBy:String(x.staleBy||''),staleAt:String(x.staleAt||'')}:{})}}return o}
+const living=p=>{if(p.dDate||p.dPlace)return false;const b=yr(p.bDate);if(b)return b>THIS_YEAR-100;return!kids(p.id).some(k=>yr(k.bDate)&&yr(k.bDate)<THIS_YEAR-80)};
+const hasVal=(p,g)=>FGF[g].some(k=>Array.isArray(p[k])?p[k].length:!!p[k]);
+const ago=t=>{const d=new Date(t);return isNaN(d)?'':d.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'})};
+function cfTip(f){return`${LV[f.level][0]}: ${LV[f.level][1]}.`+(f.sources.length?' Source: '+f.sources.map(s=>s.title).join('; ')+'.':'')+(f.stale?' Edited since it was checked; it will be checked again.':'')}
+function badge(p,g){if(!hasVal(p,g))return'';const f=p.facts&&p.facts[g];
+  if(!f)return living(p)?'':`<span class="cf cf-none" data-tip="Not checked yet. The research assistant will rate it against records.">Not rated</span>`;
+  return`<span class="cf cf-${f.level}${f.stale?' cf-stale':''}" data-tip="${esc(cfTip(f))}">${LV[f.level][0]}${f.stale?' · edited':''}</span>`}
+function sureBlock(p){const gs=Object.keys(FG).filter(g=>p.facts&&p.facts[g]);if(!gs.length)return'';
+  return`<details class="sure"><summary>How sure are we? (${gs.length} checked)</summary><ul>${gs.map(g=>{const f=p.facts[g];return`<li><b>${FG[g]}</b>${badge(p,g)}
+    ${f.sources.map(s=>`<span class="src">${s.url?`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`:esc(s.title)}</span>`).join('')}
+    ${f.note?`<p style="margin:4px 0 0">${esc(f.note)}</p>`:''}<small>${f.checked?'Checked '+esc(ago(f.checked))+(f.by?' by the '+esc(f.by.toLowerCase()):''):''}${f.stale?` · ${esc(f.staleBy||'Someone')} edited it ${esc(ago(f.staleAt))}; it’s queued to be checked again`:''}</small></li>`}).join('')}</ul></details>`}
 const yr=d=>{const m=String(d||'').match(/\b(1[0-9]{3}|20[0-9]{2})\b/);return m?+m[1]:null};
 const nm=p=>p?([p.given,p.surname].filter(Boolean).join(' ')||'Unnamed'):'';
 function life(p){const b=yr(p.bDate),d=yr(p.dDate);if(d)return(b??'?')+'–'+d;if(b)return'b. '+b;return''}
@@ -621,7 +651,7 @@ function gaps(p){const g=[];const b=yr(p.bDate);
   if(!p.bDate)g.push('birth date');else if(!p.bPlace)g.push('birthplace');
   if(!p.fatherId&&!p.motherId)g.push('parents');else if(!p.fatherId)g.push('father');else if(!p.motherId)g.push('mother');
   if(!p.dDate&&b&&b<THIS_YEAR-105)g.push('death');
-  if(!p.sources)g.push('sources');return g}
+  if(!p.sources&&!Object.keys(p.facts||{}).length)g.push('sources');return g}
 
 /* ---------- storage ---------- */
 function enqueue(fn){q=q.then(fn).catch(e=>{toast('Could not save: '+(e&&e.code==='quota_exceeded'?'the tree is full':'try again in a moment'))});return q}
@@ -1070,6 +1100,17 @@ function insNames(){const all=[...P.values()].filter(p=>fName(p).length>1),c=new
   return card(pairs.length?`${pairs.length} people share a first name with a grandparent or great-grandparent who had already died.`:`${cap(top[0][0])} is the most common first name in the family.`,
     `Ashkenazi families traditionally name a baby after a relative who has died, never a living one, so names come back every second or third generation. English names hide some matches (a Chaim may become a Hyman), so this undercounts.`,
     `<div class="nm2">${bars?`<div><h4>Most common first names</h4>${bars}</div>`:''}${pl?`<div><h4>Named for an ancestor</h4><ul class="nl">${pl}</ul></div>`:''}</div>`)}
+function insSure(){const n={confirmed:0,high:0,medium:0,low:0,conflict:0,none:0},stale=[];let ppl=0;
+  for(const p of P.values()){if(living(p))continue;let any=false;for(const g in FG){if(!hasVal(p,g))continue;any=true;const f=p.facts&&p.facts[g];n[f?f.level:'none']++;if(f&&f.stale)stale.push(p)}if(any)ppl++}
+  const tot=Object.values(n).reduce((a,b)=>a+b,0);if(!tot)return'';const solid=n.confirmed+n.high,pc=x=>Math.round(x/tot*100);
+  const keys=['confirmed','high','medium','low','conflict','none'],lab=k=>k==='none'?'Not rated yet':LV[k][0];
+  const worst=[...P.values()].filter(p=>!living(p)&&p.facts&&Object.values(p.facts).some(f=>f.level==='conflict')).slice(0,8);
+  return card(`${pc(solid)}% of what the tree says about ${ppl} people is backed by an original record.`,
+    `Every fact (name, birth, death, parents, marriages) of people who have died, by how sure we are. The research assistant rates each one against records${n.none?'; '+n.none+' are still waiting for a first rating':''}.`,
+    `<div class="cfbar" role="img" aria-label="Confidence of facts">${keys.filter(k=>n[k]).map(k=>`<i style="width:${(n[k]/tot*100).toFixed(2)}%;background:${LVC[k]}"${tipAttr(`${lab(k)}: ${n[k]} facts (${pc(n[k])}%)`)}></i>`).join('')}</div>
+    <div class="cfk">${keys.filter(k=>n[k]).map(k=>`<span style="--c:${LVC[k]}">${lab(k)} ${n[k]}</span>`).join('')}</div>
+    ${worst.length?`<p class="hint" style="margin-top:12px">Where the sources disagree: ${worst.map(p=>`<button class="lk" type="button" data-go="${esc(p.id)}">${esc(nm(p))}</button>`).join(', ')}</p>`:''}`,
+    `<table><thead><tr><th>Level</th><th>Facts</th></tr></thead><tbody>${keys.map(k=>`<tr><td>${lab(k)}</td><td>${n[k]}</td></tr>`).join('')}</tbody></table>`)}
 function insComplete(){if(!hasHome())return'';const h=homeP(),S=[[h]],rows=[];
   for(let g=1;g<=8;g++){const prev=S[g-1],cur=[];for(let i=0;i<2**g;i++){const ch=prev[i>>1];cur.push(ch?(P.get(i%2?ch.motherId:ch.fatherId)||null):null)}S.push(cur)}
   const gpn=S[2].map((x,i)=>x?(x.surname||nm(x)):['Father’s father','Father’s mother','Mother’s father','Mother’s mother'][i]);
@@ -1088,7 +1129,7 @@ function insRecords(){const by=new Map();for(const d of D.values()){const y=yr(d
   return card(`The ${peak[0]}s are the best-documented decade, with ${peak[1].length} records.`,`Saved documents by the decade they date from. Gaps show where to look for more.`,`<svg viewBox="0 0 ${W} ${H}" class="iv" role="img" aria-label="Records by decade"><line x1="${pl}" x2="${W-pl}" y1="${H-pb}" y2="${H-pb}" class="bl"/>${bars}</svg>`)}
 function card(title,sub,body,table){return`<article class="icard"><h3>${title}</h3><p class="hint">${sub}</p>${body}${table?`<details class="itd"><summary>Show as a table</summary>${table}</details>`:''}</article>`}
 function renderInsights(){const el=$('#insC');if(!el)return;if(!P.size){el.innerHTML='<div class="dempty"><p>Insights appear once people are in the tree.</p></div>';return}
-  let h='';for(const f of[insPlayer,insComplete,insFlow,insArrivals,insLife,insNames,insRecords]){try{h+=f()}catch(e){console.warn(e)}}el.innerHTML=h;try{mvMount()}catch(e){console.warn(e)}}
+  let h='';for(const f of[insPlayer,insComplete,insSure,insFlow,insArrivals,insLife,insNames,insRecords]){try{h+=f()}catch(e){console.warn(e)}}el.innerHTML=h;try{mvMount()}catch(e){console.warn(e)}}
 (()=>{const t=document.createElement('div');t.id='tip';t.hidden=true;document.body.appendChild(t);
   document.addEventListener('pointerover',e=>{const x=e.target.closest&&e.target.closest('[data-tip]');if(!x){t.hidden=true;return}t.textContent=x.dataset.tip;t.hidden=false});
   document.addEventListener('pointermove',e=>{if(t.hidden)return;const w=t.offsetWidth,h=t.offsetHeight;let x=e.clientX+14,y=e.clientY+16;if(x+w>innerWidth-8)x=e.clientX-w-14;if(y+h>innerHeight-8)y=e.clientY-h-12;t.style.left=Math.max(8,x)+'px';t.style.top=Math.max(8,y)+'px'});
@@ -1480,21 +1521,22 @@ document.addEventListener('keydown',e=>{if(e.key==='/'&&!e.target.closest('input
 function chips(list){return list.map(p=>`<button class="chip" type="button" data-go="${esc(p.id)}">${esc(nm(p))}${life(p)?' · '+esc(life(p)):''}</button>`).join('')}
 function renderCard(){const p=P.get(focus),c=$('#card');
   if(!p){c.innerHTML=`<h3>No one here yet</h3><p>Add yourself, then your parents and grandparents from what you already know. Birth years and places matter most: they drive the record searches.</p><button class="btn main" type="button" data-add="self">Add yourself</button>`;return}
-  const row=(k,v)=>v?`<dt>${k}</dt><dd>${esc(v)}</dd>`:'';
+  const row=(k,v,b)=>v?`<dt>${k}</dt><dd>${esc(v)}${b||''}</dd>`:'';
   const par=[P.get(p.fatherId),P.get(p.motherId)].filter(Boolean),sp=spouses(p.id),ch=kids(p.id).sort((a,b)=>(yr(a.bDate)||9999)-(yr(b.bDate)||9999)),sb=sibs(p).sort((a,b)=>(yr(a.bDate)||9999)-(yr(b.bDate)||9999));
   c.innerHTML=`<div class="chead" style="margin:0"><h2>${esc(nm(p))}</h2><button class="btn" type="button" data-edit="${esc(p.id)}">Edit</button></div>
   ${relBlock(p)}
   ${p.photo?`<img class="portrait" id="portrait" alt="Photo of ${esc(nm(p))}" src="/_blob/${esc(p.photo)}" style="object-position:${esc(p.photoPos)}">`:''}
   ${assetsNS?`<div class="phbar"><button class="chip" type="button" id="phUp">${p.photo?'Change photo':'Add photo'}</button>${p.photo?'<button class="chip" type="button" id="phEd">Crop or rotate</button><button class="chip" type="button" id="phRm">Remove photo</button>':''}</div>`:''}
-  <dl class="facts">${row('Born',[p.bDate,p.bPlace].filter(Boolean).join(', '))}${row('Died',[p.dDate,p.dPlace].filter(Boolean).join(', '))}${row('Sex',{M:'Male',F:'Female'}[p.sex]||'')}${(()=>{const b=yr(p.bDate),d=yr(p.dDate);return b&&d&&d>=b?row('Lived',(d-b)+' years'):''})()}</dl>
+  <dl class="facts">${row('Born',[p.bDate,p.bPlace].filter(Boolean).join(', '),badge(p,'birth'))}${row('Died',[p.dDate,p.dPlace].filter(Boolean).join(', '),badge(p,'death'))}${row('Sex',{M:'Male',F:'Female'}[p.sex]||'')}${(()=>{const b=yr(p.bDate),d=yr(p.dDate);return b&&d&&d>=b?row('Lived',(d-b)+' years'):''})()}</dl>
+  ${sureBlock(p)}
   ${timeline(p)}
   ${p.story?`<h4 class="mute" style="margin:0">Life story</h4><div class="story">${p.story.split(/\n\s*\n/).map(x=>`<p>${esc(x.trim())}</p>`).join('')}</div>`:''}
   ${(()=>{const im=docsOf(p.id).sort((a,b)=>(yr(a.date)||9999)-(yr(b.date)||9999)).flatMap(d=>(d.files||[]).map((f,i)=>({d,f,i})).filter(o=>!isVid(o.f)));return im.length?`<h4 class="mute" style="margin:12px 0 6px">Pictures and records (${im.length})</h4><div class="pstrip">${im.map(o=>`<button type="button" data-view="${esc(o.d.id)}" data-fi="${o.i}" title="${esc(o.d.title)}" aria-label="View ${esc(o.d.title)}"><img loading="lazy" src="/_blob/${esc(o.f.id)}" alt=""><span>${esc(o.d.title)}</span></button>`).join('')}</div>`:''})()}
   ${p.notes?`<h4 class="mute" style="margin:0">Notes</h4><p class="pre">${esc(p.notes)}</p>`:''}
   ${p.sources?`<h4 class="mute" style="margin:12px 0 0">Sources</h4><p class="pre">${esc(p.sources)}</p>`:''}
   <div class="fam">
-    <div><h4>Parents</h4>${chips(par)}${!p.fatherId?`<button class="chip plus" type="button" data-add="father" data-of="${esc(p.id)}">Add father</button>`:''}${!p.motherId?`<button class="chip plus" type="button" data-add="mother" data-of="${esc(p.id)}">Add mother</button>`:''}</div>
-    <div><h4>Spouses</h4>${sp.map(o=>{const r=spRole(p,o);const tag=r.startsWith('Ex')||r==='Co-parent'||r==='Partner'?' · '+r.toLowerCase():'';return `<button class="chip" type="button" data-go="${esc(o.id)}">${esc(nm(o))}${life(o)?' · '+esc(life(o)):''}${tag}</button>`}).join('')}<button class="chip plus" type="button" data-add="spouse" data-of="${esc(p.id)}">Add spouse</button></div>
+    <div><h4>Parents${badge(p,'parents')}</h4>${chips(par)}${!p.fatherId?`<button class="chip plus" type="button" data-add="father" data-of="${esc(p.id)}">Add father</button>`:''}${!p.motherId?`<button class="chip plus" type="button" data-add="mother" data-of="${esc(p.id)}">Add mother</button>`:''}</div>
+    <div><h4>Spouses${badge(p,'spouses')}</h4>${sp.map(o=>{const r=spRole(p,o);const tag=r.startsWith('Ex')||r==='Co-parent'||r==='Partner'?' · '+r.toLowerCase():'';return `<button class="chip" type="button" data-go="${esc(o.id)}">${esc(nm(o))}${life(o)?' · '+esc(life(o)):''}${tag}</button>`}).join('')}<button class="chip plus" type="button" data-add="spouse" data-of="${esc(p.id)}">Add spouse</button></div>
     <div><h4>Children</h4>${chips(ch)}<button class="chip plus" type="button" data-add="child" data-of="${esc(p.id)}">Add child</button></div>
     ${sb.length?`<div><h4>Brothers and sisters</h4>${chips(sb)}</div>`:''}
   </div>
@@ -1522,8 +1564,23 @@ function renderResearch(){const p=P.get(focus),r=$('#research');
   if(g.includes('sources'))todo.push('Note a source for each fact so it can be checked later.');
   let cens='';if(b){const end=Math.min(d||b+100,1950);const ys=[];for(let y=1790;y<=end;y+=10)if(y>=b)ys.push(y);
     if(ys.length)cens=`<h3 style="margin-top:18px">US censuses to check</h3><div class="cens">${ys.map(y=>`<span class="${y===1890?'lost':''}">${y} · age ${y-b}</span>`).join('')}</div><p class="hint">Ages are approximate. 1890 was almost all lost in a fire; 1950 is the latest released, and 1960 opens in 2032. Before 1850 only the head of household is named.</p>`}
-  r.innerHTML=`<h3>Search records for ${esc(nm(p))}</h3><p class="hint">Each link opens a search with the name${b?', birth year':''}${d?', death year':''} filled in.</p><div class="links">${links(p)}</div>
-  <h3>Next steps</h3>${todo.length?`<ul class="todo">${todo.map(t=>`<li>${t}</li>`).join('')}</ul>`:'<p>The basics are covered. Look for siblings and spouses in the censuses to widen the family.</p>'}${cens}`}
+  r.innerHTML=`<div class="ar" id="autoR" data-for="${esc(p.id)}"><h3>Automatic research</h3><p class="hint">Loading…</p></div><h3>Search records for ${esc(nm(p))}</h3><p class="hint">Each link opens a search with the name${b?', birth year':''}${d?', death year':''} filled in.</p><div class="links">${links(p)}</div>
+  <h3>Next steps</h3>${todo.length?`<ul class="todo">${todo.map(t=>`<li>${t}</li>`).join('')}</ul>`:'<p>The basics are covered. Look for siblings and spouses in the censuses to widen the family.</p>'}${cens}`;loadAuto(p.id)}
+/* automatic research for the person in focus: queue status and what was found */
+const AR=new Map();
+async function loadAuto(id,force){if(!id)return;if(!force&&AR.has(id)){drawAuto(id);return}
+  try{const r=await fetch('/api/research/person/'+encodeURIComponent(id),{credentials:'same-origin'});if(!r.ok)throw 0;AR.set(id,await r.json())}catch(e){const el=$('#autoR');if(el&&el.dataset.for===id)el.hidden=true;return}drawAuto(id)}
+function drawAuto(id){const el=$('#autoR'),p=P.get(id);if(!el||el.dataset.for!==id||!p)return;el.hidden=false;const ts=AR.get(id)||[];
+  const ed=['editor','admin'].includes(document.documentElement.dataset.role),open=ts.find(t=>t.status==='queued'||t.status==='working');
+  const st={queued:'Waiting in line',working:'Being researched now',done:'Done',failed:'Couldn’t finish',cancelled:'Cancelled'};
+  const kind={verify:'Checking a change',manual:'Asked for',branch:'Weekly thin-branch pass',rate:'Rating what we have'};
+  const item=t=>`<li><span class="st${t.status==='working'?' on':''}">${st[t.status]||t.status} · ${kind[t.kind]||t.kind}${t.finishedAt?' · '+esc(ago(t.finishedAt)):t.createdAt?' · '+esc(ago(t.createdAt)):''}</span>
+    ${t.status==='done'||t.status==='failed'?(t.summary||'').split(/\n\s*\n/).map(x=>`<p>${esc(x.trim())}</p>`).join(''):`<p>${esc(t.reason||'')}</p>`}
+    ${t.result&&t.result.leads&&t.result.leads.length?`<p class="hint" style="margin-top:6px">Leads for next time</p><ul>${t.result.leads.map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`:''}</li>`;
+  el.innerHTML=`<h3>Automatic research</h3>${ts.length?`<ol>${ts.slice(0,5).map(item).join('')}</ol>`:`<p class="hint">${living(p)?'Living relatives aren’t researched: the tree keeps names only.':'Nothing yet. The research assistant checks people when they are added or changed, and works on the thinnest branches every week.'}</p>`}
+    ${ed&&!open&&!living(p)?`<button class="chip plus" type="button" id="arGo" style="margin-top:8px">Research ${esc(p.given||nm(p))} now</button>`:''}`;
+  const b=$('#arGo');if(b)b.onclick=async()=>{b.disabled=true;b.textContent='Adding to the queue…';try{const r=await fetch('/api/research/request',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({personId:id})});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'Try again');toast('Queued. Research usually starts within a few minutes.');loadAuto(id,true)}catch(e){toast(e.message);b.disabled=false}}}
+addEventListener('bft-change',e=>{if(e.detail&&e.detail.coll==='research'){AR.clear();loadAuto(focus,true)}});
 function match(p,t){if(!t)return 1;const hay=[nm(p),p.bPlace,p.dPlace,p.bDate,p.dDate,p.notes,p.story].join(' ').toLowerCase();const w=t.toLowerCase().split(/\s+/).filter(Boolean);
   if(w.every(x=>hay.includes(x)))return 1;if(w.length===1&&w[0].length>2&&p.surname&&sdx(p.surname)===sdx(w[0]))return 2;return 0}
 function renderTable(){const t=$('#pq').value.trim();$('#relTh').textContent=hasHome()?'Relationship to '+(homeP().given||'').split(' ')[0]:'Relationship';const all=[...P.values()].sort(byName),rows=all.filter(p=>match(p,t));
