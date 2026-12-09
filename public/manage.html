@@ -306,6 +306,7 @@
             <div class="grid2" style="margin:0"><div><label for="wHr">Time</label><select id="wHr">${[...Array(24).keys()].map(i => `<option value="${i}" ${i === h ? 'selected' : ''}>${hourName(i)}</option>`).join('')}</select></div>
             <div><label for="wN">People</label><input id="wN" inputmode="numeric" value="${esc(c.perWeek)}"></div></div></div>`; })()}
           <label style="display:flex;gap:10px;align-items:center;font-weight:600;margin-top:12px"><input type="checkbox" id="wOn" style="width:auto;accent-color:var(--acc)" ${c.weekly ? 'checked' : ''}> Pick the thinnest branches every week</label>
+          <label style="display:flex;gap:10px;align-items:center;font-weight:600;margin-top:8px"><input type="checkbox" id="wMail" style="width:auto;accent-color:var(--acc)" ${c.emailSummary ? 'checked' : ''}> Email admins a summary after each research run</label>
           <p class="small mute" style="margin:6px 0 0">Thinnest = missing parents, dates or sources, or rated low, with direct ancestors of family members counted double. ${c.lastWeekly ? 'Last pass ' + esc(when(c.lastWeekly)) + '.' : ''}</p>
           <div class="row" style="margin-top:12px"><button class="btn" id="wSave">Save</button><button class="btn" id="wNow">Run the weekly pass now</button></div></li>
       </ol></div>`;
@@ -329,7 +330,7 @@
     $('#rf').onsubmit = async e => { e.preventDefault(); $('#rErr').textContent = '';
       try { await api('PUT', '/api/admin/research', { fireUrl: $('#rUrl').value, fireToken: $('#rTok').value || undefined, auto: $('#rAuto').checked }); toast('Saved'); research(); } catch (x) { $('#rErr').textContent = x.message; } };
     $('#rGo').onclick = async e => { e.currentTarget.disabled = true; try { const r = await api('POST', '/api/admin/research/start', {}); toast(r.fire.ok ? 'Started. It shows in Claude in a moment.' : (r.fire.error || r.fire.skipped), 7000); } catch (x) { toast(x.message, 6000); } research(); };
-    const weekly = () => { const [d, h] = toUTC(+$('#wDay').value, +$('#wHr').value); return { weekly: $('#wOn').checked, weeklyDay: d, weeklyHour: h, perWeek: +$('#wN').value || 5 }; };
+    const weekly = () => { const [d, h] = toUTC(+$('#wDay').value, +$('#wHr').value); return { emailSummary: $('#wMail').checked, weekly: $('#wOn').checked, weeklyDay: d, weeklyHour: h, perWeek: +$('#wN').value || 5 }; };
     $('#wSave').onclick = async () => { try { await api('PUT', '/api/admin/research', weekly()); toast('Saved'); research(); } catch (x) { toast(x.message, 6000); } };
     $('#wNow').onclick = async () => { try { await api('PUT', '/api/admin/research', weekly()); const r = await api('POST', '/api/admin/research/start', { weekly: true }); toast(`Queued ${r.queued} ${r.queued === 1 ? 'person' : 'people'}.` + (r.fire.ok ? ' Research is starting.' : ''), 6000); } catch (x) { toast(x.message, 6000); } research(); };
   }

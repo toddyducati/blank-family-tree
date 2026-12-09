@@ -234,6 +234,16 @@ html.lock{overflow:hidden}
 .ar ol{list-style:none;margin:8px 0 0;padding:0}.ar li{padding:10px 0;border-top:1px solid var(--line)}.ar li:first-child{border-top:0}
 .ar .st{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}.ar .st.on{color:var(--leaf)}
 .ar p{margin:4px 0}.ar ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+.rs{display:inline-flex;align-items:center;gap:8px;margin-top:10px;padding:6px 14px;border-radius:999px;border:1px solid color-mix(in srgb,var(--bandink) 35%,transparent);background:color-mix(in srgb,var(--bandink) 10%,transparent);color:var(--bandink);font:inherit;font-size:14px;cursor:pointer;max-width:100%;text-align:left}
+.rs:hover{background:color-mix(in srgb,var(--bandink) 18%,transparent)}.rs i{flex:none;width:9px;height:9px;border-radius:50%;background:#9db0a4}
+.rs.on i{background:#6ee7a0;animation:rsp 1.4s ease-in-out infinite}.rs.wait i{background:#f2c14e}.rs.off i{background:#ff8f8f}
+@keyframes rsp{0%,100%{box-shadow:0 0 0 0 rgba(110,231,160,.7)}50%{box-shadow:0 0 0 7px rgba(110,231,160,0)}}
+@media(prefers-reduced-motion:reduce){.rs.on i{animation:none}}
+#rsD{width:min(720px,calc(100vw - 24px));padding:0}#rsD .ivbar{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}#rsD .ivbar h3{margin:0;font-size:17px}
+#rsB{padding:14px 16px 18px;max-height:calc(100vh - 140px);overflow:auto}
+.rsnow{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--sage);margin-bottom:14px}.rsnow p{margin:4px 0}
+.rsfacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 14px}.rsfacts div{border:1px solid var(--line);border-radius:10px;padding:8px 12px}.rsfacts b{display:block;font-size:13px;color:var(--mute);font-weight:600}
+.rsfeed{list-style:none;margin:0;padding:0}.rsfeed>li{padding:12px 0;border-top:1px solid var(--line)}.rsfeed p{margin:4px 0}.rsfeed .cf{margin:4px 6px 0 0}
 .cfbar{display:flex;height:22px;border-radius:8px;overflow:hidden;margin:10px 0}.cfbar i{display:block;height:100%}
 .cfk{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px}.cfk span{display:inline-flex;align-items:center;gap:6px}.cfk span::before{content:'';width:10px;height:10px;border-radius:3px;background:var(--c)}
 .fam{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:14px 20px;margin-top:18px}
@@ -480,6 +490,7 @@ table{font-size:13px}th,td{padding:6px 4px}
     <input type="file" id="file" accept=".ged,.gedcom,text/plain" hidden>
   </div>
   <div class="status" id="status">Opening your saved tree…</div>
+  <button class="rs" id="rs" type="button" hidden aria-haspopup="dialog"><i></i><span id="rsT"></span></button>
 </div></header>
 
 <nav class="vnav" aria-label="Sections"><div class="wrap vin">
@@ -572,7 +583,7 @@ table{font-size:13px}th,td{padding:6px 4px}
   </div>
 </form></dialog>
 
-<div id="vmenu" hidden role="menu"></div><dialog id="vp"><div class="ivbar"><h3 id="vpT"></h3><button class="chip" type="button" id="vpX">Close</button></div><div id="vpB"></div></dialog>
+<dialog id="rsD"><div class="ivbar"><h3>Research activity</h3><button class="chip" type="button" id="rsX">Close</button></div><div id="rsB"></div></dialog><div id="vmenu" hidden role="menu"></div><dialog id="vp"><div class="ivbar"><h3 id="vpT"></h3><button class="chip" type="button" id="vpX">Close</button></div><div id="vpB"></div></dialog>
 <dialog id="iv"><div class="ivbar"><h3 id="ivT"></h3><div style="display:flex;gap:10px"><button class="chip" type="button" id="ivZ">Actual size</button><button class="chip" type="button" id="ivP" hidden>Use as photo</button><button class="chip" type="button" id="ivS">Save a copy</button><button class="chip" type="button" id="ivX">Close</button></div></div><div class="ivwrap"><img id="ivI" alt=""></div></dialog>
 <dialog id="ed"><form id="edf" method="dialog">
   <h2 id="edT">Add person</h2>
@@ -1581,6 +1592,31 @@ function drawAuto(id){const el=$('#autoR'),p=P.get(id);if(!el||el.dataset.for!==
     ${ed&&!open&&!living(p)?`<button class="chip plus" type="button" id="arGo" style="margin-top:8px">Research ${esc(p.given||nm(p))} now</button>`:''}`;
   const b=$('#arGo');if(b)b.onclick=async()=>{b.disabled=true;b.textContent='Adding to the queue…';try{const r=await fetch('/api/research/request',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({personId:id})});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'Try again');toast('Queued. Research usually starts within a few minutes.');loadAuto(id,true)}catch(e){toast(e.message);b.disabled=false}}}
 addEventListener('bft-change',e=>{if(e.detail&&e.detail.coll==='research'){AR.clear();loadAuto(focus,true)}});
+/* live research status: the pill in the header and the activity window */
+let RS=null,rsTimer=null;
+const clock=t=>{const d=new Date(t);if(isNaN(d))return'';const today=new Date(),tom=new Date(Date.now()+864e5),tm=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  return d.toDateString()===today.toDateString()?'today at '+tm:d.toDateString()===tom.toDateString()?'tomorrow at '+tm:d.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})+' at '+tm};
+const since=t=>{const m=Math.round((Date.now()-new Date(t))/6e4);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' hr ago':clock(t)};
+const who3=n=>n.slice(0,3).join(', ')+(n.length>3?` and ${n.length-3} more`:'');
+async function loadRS(){try{const r=await fetch('/api/research/status',{credentials:'same-origin'});if(!r.ok)return;RS=await r.json()}catch(e){return}drawRS()}
+function drawRS(){const b=$('#rs');if(!b||!RS)return;b.hidden=false;const w=RS.working[0];let cls='',t;
+  if(w){cls='on';t=`Researching ${who3(w.names)} now`+(RS.queued?` · ${RS.queued} waiting`:'')}
+  else if(!RS.hasKey){cls='off';t='Research is off: no research key yet'}
+  else if(RS.queued){cls='wait';t=`Research: ${RS.queued} waiting · ${RS.instant?'starts in a few minutes':'next run '+clock(RS.nextRun)}`}
+  else t=`Research is up to date${RS.lastActive?' · last worked '+since(RS.lastActive):''}`;
+  b.className='rs '+cls;$('#rsT').textContent=t;if($('#rsD').open)drawRSD()}
+function drawRSD(){const R=RS,w=R.working,kind={verify:'Checking a change',manual:'Asked for',branch:'Weekly thin-branch pass',rate:'Rating what the tree says'};
+  const ppl=t=>t.people.map((id,i)=>P.has(id)?`<button class="lk" type="button" data-go="${esc(id)}" data-rsgo>${esc(t.names[i])}</button>`:esc(t.names[i])).join(', ');
+  const rated=t=>{const r=(t.result&&t.result.rated)||[];if(!r.length)return'';const n={};for(const x of r)n[x.level]=(n[x.level]||0)+1;return`<div>${Object.keys(LV).filter(l=>n[l]).map(l=>`<span class="cf cf-${l}" data-tip="${esc(r.filter(x=>x.level===l).slice(0,12).map(x=>x.name+': '+FG[x.fact].toLowerCase()).join('; '))}">${n[l]} ${LV[l][0].toLowerCase()}</span>`).join('')}</div>`};
+  $('#rsB').innerHTML=`<div class="rsnow">${w.length?w.map(t=>`<p><b>Working now:</b> ${ppl(t)}</p><p class="hint">${kind[t.kind]||t.kind} · started ${esc(since(t.claimedAt))}. ${esc(t.reason||'')}</p>`).join(''):
+    `<p><b>${!R.hasKey?'Research is off.':R.queued?'Waiting for the next run.':'Nothing to research right now.'}</b></p><p class="hint">${!R.hasKey?'An admin needs to make the research key in Family access → Research.':R.queued?(R.instant?'A run starts within a few minutes of something being queued.':'The research assistant runs once a day, and you can start it sooner from Claude.'):'New people and changes are checked as they come in, and the thinnest branches every week.'}</p>`}</div>
+   <div class="rsfacts"><div><b>Waiting</b>${R.queued} ${R.queued===1?'task':'tasks'}</div><div><b>Finished so far</b>${R.done} ${R.done===1?'task':'tasks'}</div><div><b>Last worked</b>${R.lastActive?esc(since(R.lastActive)):'Not yet'}</div><div><b>Next daily run</b>${R.nextRun?esc(clock(R.nextRun)):'—'}</div></div>
+   <h4 class="mute" style="margin:0 0 4px">What it found</h4>${R.recent.length?`<ol class="rsfeed">${R.recent.map(t=>`<li><span class="hint">${esc(since(t.finishedAt))} · ${kind[t.kind]||t.kind}</span><p><b>${ppl(t)}</b></p>${(t.summary||'').split(/\n\s*\n/).map(x=>`<p>${esc(x.trim())}</p>`).join('')}${rated(t)}</li>`).join('')}</ol>`:'<p class="hint">Nothing yet. Findings appear here as each task finishes, with what changed and how sure we are.</p>'}`}
+$('#rs').onclick=()=>{drawRSD();$('#rsD').showModal();loadRS()};$('#rsX').onclick=()=>$('#rsD').close();
+$('#rsD').addEventListener('click',e=>{if(e.target.closest('[data-rsgo]'))$('#rsD').close()});
+addEventListener('bft-change',e=>{if(e.detail&&e.detail.coll==='research'){clearTimeout(rsTimer);rsTimer=setTimeout(loadRS,400)}});
+addEventListener('hashchange',()=>{if(location.hash==='#research'){history.replaceState(null,'',location.pathname);loadRS().then(()=>$('#rs').click())}});
+loadRS().then(()=>{if(location.hash==='#research'){history.replaceState(null,'',location.pathname);$('#rs').click()}});setInterval(()=>{if(!document.hidden)loadRS()},60e3);
 function match(p,t){if(!t)return 1;const hay=[nm(p),p.bPlace,p.dPlace,p.bDate,p.dDate,p.notes,p.story].join(' ').toLowerCase();const w=t.toLowerCase().split(/\s+/).filter(Boolean);
   if(w.every(x=>hay.includes(x)))return 1;if(w.length===1&&w[0].length>2&&p.surname&&sdx(p.surname)===sdx(w[0]))return 2;return 0}
 function renderTable(){const t=$('#pq').value.trim();$('#relTh').textContent=hasHome()?'Relationship to '+(homeP().given||'').split(' ')[0]:'Relationship';const all=[...P.values()].sort(byName),rows=all.filter(p=>match(p,t));
