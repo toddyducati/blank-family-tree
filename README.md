@@ -55,6 +55,10 @@ It works through a queue kept here (`lib/research.js`), following `research/PLAY
   it is marked `stale` and queued to be checked again. The tree shows a badge on each fact, "How sure are we?" on each person,
   what research found on the research panel, and a confidence summary on Insights.
 
+- **Seeing it work:** a pill at the top of the tree shows "Researching … now", how many are waiting and when the next run is; it opens
+  a feed of what each task found and how the facts were rated (`GET /api/research/status`). After each run (10 quiet minutes) admins
+  get an email summary; turn it off at /manage → Research.
+
 | Call (research key) | What it does |
 |---|---|
 | `POST /api/research/next` | claim the next task, with the people, their close family and documents (204 when empty) |
