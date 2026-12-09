@@ -9,11 +9,16 @@
     "start": "node server.js",
     "import": "node scripts/import.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
+    "@simplewebauthn/browser": "13.3.0",
+    "@simplewebauthn/server": "13.3.3",
     "bcryptjs": "2.4.3",
     "better-sqlite3": "11.10.0",
-    "express": "4.21.2",
-    "multer": "1.4.5-lts.2"
+    "express": "4.22.3",
+    "multer": "2.5.0",
+    "qrcode": "1.5.4"
   }
 }

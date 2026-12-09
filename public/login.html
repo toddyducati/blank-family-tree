@@ -1,21 +1,82 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blank Family Tree · Sign in</title>
-<style>
-:root{color-scheme:light dark;--bg:light-dark(#eef2ec,#111612);--card:light-dark(#fff,#1b221c);--ink:light-dark(#18231b,#e6ede6);--mute:light-dark(#5a675d,#9aa89c);--acc:#2f6b45}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:16px}
-form{background:var(--card);padding:32px;border-radius:16px;width:min(380px,100%);box-shadow:0 10px 40px rgba(0,0,0,.08)}
-h1{font:600 26px/1.1 Georgia,serif;margin:0 0 6px}p{margin:0 0 20px;color:var(--mute)}
-label{display:block;font-size:14px;margin:14px 0 6px}input{width:100%;font:16px system-ui;padding:12px;border:1px solid color-mix(in srgb,var(--ink) 25%,transparent);border-radius:10px;background:transparent;color:inherit}
-button{margin-top:22px;width:100%;min-height:46px;border:0;border-radius:10px;background:var(--acc);color:#fff;font:600 16px system-ui;cursor:pointer}
-.bad{color:#b3261e;font-size:14px;margin-top:12px}
-</style></head><body>
-<form method="post" action="/login">
-<h1>Blank Family Tree</h1><p>Sign in to see the family.</p>
-<label for="e">Email</label><input id="e" name="email" type="email" autocomplete="username" required>
-<label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
-<button type="submit">Sign in</button>
-<div class="bad" id="bad" hidden>That email and password didn't match.</div>
-</form>
-<script>if(/bad=1/.test(location.search))document.getElementById('bad').hidden=false</script>
+<link rel="stylesheet" href="/auth/assets/common.css">
+</head><body>
+<main class="solo"><div class="card narrow">
+  <div class="brand" id="brand"></div>
+
+  <section id="s1">
+    <h1>Welcome back</h1>
+    <p class="mute" style="margin-top:6px">Sign in to see the family.</p>
+    <button class="btn main wide" type="button" id="pk" style="margin-top:10px"></button>
+    <div class="or">or use your email and password</div>
+    <form id="pw" autocomplete="on">
+      <label for="e">Email</label><input id="e" name="email" type="email" autocomplete="username webauthn" required>
+      <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+      <button class="btn wide" type="submit" style="margin-top:18px">Continue</button>
+    </form>
+    <div class="err" id="err1" role="alert"></div>
+    <p class="small mute" style="margin:22px 0 0">New here? Ask the family admin for an invitation link.</p>
+  </section>
+
+  <section id="s2" hidden>
+    <h1>One more step</h1>
+    <form id="mfa" style="margin-top:8px">
+      <label for="c" id="cl">Enter the 6-digit code from your authenticator app</label>
+      <input id="c" class="code-in" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required>
+      <button class="btn main wide" type="submit" style="margin-top:16px">Sign in</button>
+    </form>
+    <div class="err" id="err2" role="alert"></div>
+    <div class="row" style="margin-top:16px;justify-content:space-between">
+      <button class="lk small" type="button" id="useRec">Use a recovery code</button>
+      <button class="lk small" type="button" id="usePk" hidden>Use your passkey</button>
+    </div>
+    <p class="small" style="margin-top:16px"><a href="/login">Start over</a></p>
+  </section>
+</div></main>
+<script src="/auth/assets/webauthn.js"></script>
+<script src="/auth/assets/common.js"></script>
+<script>
+(() => {
+  const { $, api, supported, usePasskey, icons } = A;
+  $('#brand').innerHTML = icons.tree + '<span>Blank Family Tree</span>';
+  const next = () => { location.href = '/'; };
+  const pk = $('#pk');
+  pk.innerHTML = icons.key + ' Sign in with a passkey';
+  if (!supported()) { pk.disabled = true; pk.title = 'This browser doesn’t support passkeys'; }
+  pk.onclick = async () => {
+    $('#err1').textContent = ''; pk.disabled = true;
+    try { await usePasskey(); next(); } catch (e) { $('#err1').textContent = e.message; } finally { pk.disabled = false; }
+  };
+  // Offer saved passkeys right in the email box where the browser supports it
+  if (supported() && window.SimpleWebAuthnBrowser.browserSupportsWebAuthnAutofill) {
+    window.SimpleWebAuthnBrowser.browserSupportsWebAuthnAutofill().then(ok => { if (ok) usePasskey({ autofill: true }).then(r => r && next()).catch(() => { }); });
+  }
+  $('#pw').onsubmit = async e => {
+    e.preventDefault(); $('#err1').textContent = '';
+    const b = e.submitter || $('#pw button'); b.disabled = true;
+    try {
+      const r = await api('POST', '/auth/password', { email: $('#e').value, password: $('#p').value });
+      if (r.next === 'setup') { location.href = '/setup'; return; }
+      $('#s1').hidden = true; $('#s2').hidden = false;
+      if (!r.totp) recMode();
+      $('#useRec').hidden = !r.recovery || !r.totp;
+      $('#usePk').hidden = !r.passkey || !supported();
+      $('#c').focus();
+    } catch (x) { $('#err1').textContent = x.message; } finally { b.disabled = false; }
+  };
+  function recMode() { $('#cl').textContent = 'Enter one of your recovery codes'; $('#c').inputMode = 'text'; $('#c').classList.remove('code-in'); $('#c').autocomplete = 'off'; $('#useRec').hidden = true; }
+  $('#useRec').onclick = () => { recMode(); $('#c').value = ''; $('#c').focus(); };
+  $('#usePk').onclick = async () => { try { await usePasskey(); next(); } catch (e) { $('#err2').textContent = e.message; } };
+  $('#mfa').onsubmit = async e => {
+    e.preventDefault(); $('#err2').textContent = '';
+    try {
+      const r = await api('POST', '/auth/mfa', { code: $('#c').value });
+      if (r.usedRecovery) sessionStorage.setItem('bft-note', r.recoveryLeft ? `You used a recovery code. ${r.recoveryLeft} left.` : 'You used your last recovery code. Make new ones on your account page.');
+      next();
+    } catch (x) { $('#err2').textContent = x.message; if (x.status === 401 && /Start again/.test(x.message)) setTimeout(() => location.reload(), 1500); }
+  };
+})();
+</script>
 </body></html>

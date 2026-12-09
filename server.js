@@ -8,7 +8,6 @@ const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
 const Database = require('better-sqlite3');
-const bcrypt = require('bcryptjs');
 const multer = require('multer');
 
 const DATA = process.env.DATA_DIR || '/data';
@@ -39,25 +38,9 @@ CREATE TABLE IF NOT EXISTS files(
   id TEXT PRIMARY KEY, name TEXT, type TEXT, size INTEGER, sha256 TEXT,
   created_at TEXT, created_by TEXT);
 CREATE INDEX IF NOT EXISTS files_sha ON files(sha256);
-CREATE TABLE IF NOT EXISTS users(
-  email TEXT PRIMARY KEY, name TEXT, hash TEXT NOT NULL,
-  role TEXT NOT NULL CHECK(role IN ('admin','editor','viewer')), created_at TEXT);
-CREATE TABLE IF NOT EXISTS sessions(
-  token TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL);
 `);
 
 const now = () => new Date().toISOString();
-
-// First run: create the admin from env (the owner chooses the password; it is only stored hashed).
-{
-  const n = db.prepare('SELECT COUNT(*) c FROM users').get().c;
-  const e = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-  const p = process.env.ADMIN_PASSWORD || '';
-  if (!n && e && p) {
-    db.prepare('INSERT INTO users VALUES(?,?,?,?,?)').run(e, process.env.ADMIN_NAME || 'Admin', bcrypt.hashSync(p, 12), 'admin', now());
-    console.log('Created admin user', e);
-  }
-}
 
 // ---------- change feed (server-sent events) ----------
 const listeners = new Set();
@@ -94,40 +77,17 @@ const deleteRecord = db.transaction((coll, id, by) => {
 });
 const out = r => ({ id: r.id, data: JSON.parse(r.data), version: r.version, updatedAt: r.updated_at });
 
-// ---------- auth ----------
-function parseCookies(h) { const o = {}; (h || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); }); return o; }
-function sign(v) { return v + '.' + crypto.createHmac('sha256', SECRET).update(v).digest('base64url'); }
-function unsign(s) { if (!s) return null; const i = s.lastIndexOf('.'); if (i < 0) return null; const v = s.slice(0, i); const a = Buffer.from(sign(v)), b = Buffer.from(s); return a.length === b.length && crypto.timingSafeEqual(a, b) ? v : null; }
-function tokenOk(h) {
-  const m = /^Bearer (.+)$/.exec(h || ''); if (!m) return false;
-  const a = Buffer.from(m[1]), b = Buffer.from(API_TOKEN);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
-
-function who(req) {
-  if (tokenOk(req.headers.authorization)) return { email: 'research-api', role: 'editor', api: true };
-  const t = unsign(parseCookies(req.headers.cookie).sid);
-  if (!t) return null;
-  const s = db.prepare('SELECT * FROM sessions WHERE token=? AND expires>?').get(t, Date.now());
-  if (!s) return null;
-  const u = db.prepare('SELECT email,name,role FROM users WHERE email=?').get(s.email);
-  return u || null;
-}
-const need = role => (req, res, next) => {
-  const u = who(req);
-  if (!u) return req.accepts('html') && req.method === 'GET' && !req.path.startsWith('/api') ? res.redirect('/login') : res.status(401).json({ error: 'sign in required' });
-  const rank = { viewer: 1, editor: 2, admin: 3 };
-  if (rank[u.role] < rank[role]) return res.status(403).json({ error: 'not allowed' });
-  req.user = u; next();
-};
-
 // ---------- app ----------
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 'loopback, linklocal, uniquelocal');
+const CSP = ["default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data: blob:", "media-src 'self' blob:", "connect-src 'self'",
+  "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'"].join('; ');
 app.use((req, res, next) => {
-  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN' });
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': CSP,
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()', 'Cross-Origin-Opener-Policy': 'same-origin' });
+  if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
   next();
 });
 app.use(express.json({ limit: '5mb' }));
@@ -135,43 +95,21 @@ app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 
 app.get('/healthz', (req, res) => res.json({ ok: true, version: process.env.APP_VERSION || 'dev' }));
 
-// Login (simple throttle per IP)
-const tries = new Map();
-app.get('/login', (req, res) => res.sendFile(path.join(__dirname, 'public', 'login.html')));
-app.post('/login', (req, res) => {
-  const ip = req.ip; const t = tries.get(ip) || { n: 0, at: Date.now() };
-  if (Date.now() - t.at > 15 * 60e3) { t.n = 0; t.at = Date.now(); }
-  if (t.n >= 10) return res.status(429).send('Too many attempts. Try again in 15 minutes.');
-  const e = String(req.body.email || '').trim().toLowerCase();
-  const u = db.prepare('SELECT * FROM users WHERE email=?').get(e);
-  if (!u || !bcrypt.compareSync(String(req.body.password || ''), u.hash)) { t.n++; tries.set(ip, t); return res.redirect('/login?bad=1'); }
-  tries.delete(ip);
-  const tok = crypto.randomBytes(32).toString('base64url');
-  const days = 30;
-  db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(tok, u.email, Date.now() + days * 864e5);
-  const secure = req.secure ? '; Secure' : '';
-  res.set('Set-Cookie', `sid=${encodeURIComponent(sign(tok))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${days * 86400}${secure}`);
-  res.redirect('/');
-});
-app.post('/logout', (req, res) => {
-  const t = unsign(parseCookies(req.headers.cookie).sid); if (t) db.prepare('DELETE FROM sessions WHERE token=?').run(t);
-  res.set('Set-Cookie', 'sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); res.redirect('/login');
-});
-app.get('/api/me', need('viewer'), (req, res) => res.json({ email: req.user.email, name: req.user.name, role: req.user.role }));
+// Accounts, sign-in and roles (lib/auth.js); suggested changes from contributors (lib/review.js)
+const { need, current, audit } = require('./lib/auth')({ app, db, SECRET, API_TOKEN, now });
+const { propose } = require('./lib/review')({ app, db, need, audit, now, qGet, writeRecord, deleteRecord, announce, validId, cleanData, COLLECTIONS });
 
-// Users (admin)
-app.get('/api/users', need('admin'), (req, res) => res.json(db.prepare('SELECT email,name,role,created_at FROM users ORDER BY email').all()));
-app.post('/api/users', need('admin'), (req, res) => {
-  const { email, name, password, role } = req.body || {};
-  if (!email || !password || String(password).length < 10 || !['admin', 'editor', 'viewer'].includes(role)) return res.status(400).json({ error: 'email, role and a password of 10+ characters are required' });
-  db.prepare('INSERT INTO users VALUES(?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name, hash=excluded.hash, role=excluded.role')
-    .run(String(email).trim().toLowerCase(), name || '', bcrypt.hashSync(String(password), 12), role, now());
-  res.json({ ok: true });
-});
-app.delete('/api/users/:email', need('admin'), (req, res) => {
-  if (req.params.email === req.user.email) return res.status(400).json({ error: 'cannot remove yourself' });
-  db.prepare('DELETE FROM users WHERE email=?').run(req.params.email); db.prepare('DELETE FROM sessions WHERE email=?').run(req.params.email); res.json({ ok: true });
-});
+// Sign-in and account pages
+const page = f => (req, res) => res.sendFile(path.join(__dirname, 'public', f), { headers: { 'Cache-Control': 'no-cache' } });
+app.use('/auth/assets', express.static(path.join(__dirname, 'public', 'auth'), { index: false, maxAge: '1h' }));
+app.get('/auth/assets/webauthn.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules', '@simplewebauthn', 'browser', 'dist', 'bundle', 'index.umd.min.js'), { maxAge: '1d' }));
+app.get('/login', (req, res, next) => { const c = current(req); if (c && c.stage === 'full') return res.redirect('/'); next(); }, page('login.html'));
+app.get('/join', page('join.html'));
+app.get('/setup', (req, res, next) => { const c = current(req); if (!c) return res.redirect('/login'); if (c.stage === 'full') return res.redirect('/account'); next(); }, page('join.html'));
+app.get('/account', need('viewer'), page('account.html'));
+app.get('/manage', need('editor'), page('manage.html'));
+
+app.get('/api/me', need('viewer'), (req, res) => res.json({ id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role }));
 
 // Records
 function coll(req, res) { const c = req.params.coll; if (!COLLECTIONS.has(c)) { res.status(404).json({ error: 'unknown collection' }); return null; } return c; }
@@ -182,14 +120,15 @@ function write(mode) {
     const c = coll(req, res); if (!c) return;
     if (!validId(req.params.id)) return res.status(400).json({ error: 'bad id' });
     try {
+      if (req.user.role === 'contributor') return res.status(202).json(propose(req, c, req.params.id, mode, cleanData(req.body)));
       const r = writeRecord(c, req.params.id, cleanData(req.body), req.user.email, mode, req.query.ifVersion ?? req.get('If-Match') ?? null);
       announce(c); res.json(out(r));
     } catch (e) { res.status(e.status || 400).json({ error: e.message, current: e.current }); }
   };
 }
-app.put('/api/:coll/:id', need('editor'), write('set'));
-app.patch('/api/:coll/:id', need('editor'), write('merge'));
-app.delete('/api/:coll/:id', (req, res, next) => COLLECTIONS.has(req.params.coll) ? next() : next('route'), need('editor'), (req, res) => { const c = coll(req, res); if (!c) return; const ok = deleteRecord(c, req.params.id, req.user.email); if (ok) announce(c); res.json({ ok }); });
+app.put('/api/:coll/:id', need('contributor'), write('set'));
+app.patch('/api/:coll/:id', need('contributor'), write('merge'));
+app.delete('/api/:coll/:id', (req, res, next) => COLLECTIONS.has(req.params.coll) ? next() : next('route'), need('contributor'), (req, res) => { const c = coll(req, res); if (!c) return; if (req.user.role === 'contributor') return res.status(202).json(propose(req, c, req.params.id, 'delete')); const ok = deleteRecord(c, req.params.id, req.user.email); if (ok) announce(c); res.json({ ok }); });
 
 // Bulk write for the research API: [{coll,id,op:'set'|'merge'|'delete',data,ifVersion}]
 app.post('/api/batch', need('editor'), (req, res) => {
@@ -220,7 +159,7 @@ app.get('/api/stream', need('viewer'), (req, res) => {
 // Files: upload (deduplicated by content), list, serve with range support
 const upload = multer({ dest: path.join(DATA, 'tmp'), limits: { fileSize: MAX_UPLOAD } });
 const OKTYPE = /^(image\/(jpeg|png|gif|webp)|video\/(mp4|webm)|audio\/(mpeg|wav)|application\/pdf|text\/plain)$/;
-app.post('/api/files', need('editor'), upload.single('file'), (req, res) => {
+app.post('/api/files', need('contributor'), upload.single('file'), (req, res) => {
   const f = req.file; if (!f) return res.status(400).json({ error: 'file field required' });
   const type = f.mimetype || 'application/octet-stream';
   if (!OKTYPE.test(type)) { fs.unlinkSync(f.path); return res.status(415).json({ error: 'type not allowed: ' + type }); }

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Blank Family Tree · Set up your sign-in</title>
+<link rel="stylesheet" href="/auth/assets/common.css">
+</head><body>
+<main class="solo"><div class="card narrow" id="card">
+  <div class="brand" id="brand"></div>
+  <div id="view"><p class="mute">Opening your invitation…</p></div>
+</div></main>
+<script src="/auth/assets/webauthn.js"></script>
+<script src="/auth/assets/common.js"></script>
+<script>
+(async () => {
+  const { $, esc, api, supported, createPasskey, icons, ROLES, saveCodes } = A;
+  $('#brand').innerHTML = icons.tree + '<span>Blank Family Tree</span>';
+  const view = $('#view');
+  const show = h => { view.innerHTML = h; const f = view.querySelector('input,button.main'); f && f.focus(); };
+  let me;
+
+  // Open the link: the token lives after # so it never reaches server logs; remove it from the address bar.
+  try {
+    const tok = location.hash.slice(1);
+    if (tok) { history.replaceState(null, '', '/setup'); await api('POST', '/auth/link', { token: tok }); }
+    me = await api('GET', '/auth/me');
+    if (me.stage === 'full') { location.href = '/account'; return; }
+    if (me.stage === 'mfa') { location.href = '/login'; return; }
+  } catch (e) {
+    show(`<h1>This link doesn’t work</h1><p class="mute" style="margin-top:10px">${esc(e.status === 401 ? 'This page needs an invitation link. Ask the family admin to send you one.' : e.message)}</p><a class="btn wide" href="/login" style="margin-top:12px">Go to sign in</a>`);
+    return;
+  }
+  const first = (me.name || '').split(' ')[0] || 'there';
+  const role = ROLES[me.role];
+
+  function start() {
+    const legacy = me.factors.password; // older account that signed in with a password: just add a second step
+    show(`<div class="steps"><i class="on"></i><i></i><i></i></div>
+      <h1>${legacy ? 'Make your account stronger' : `Welcome, ${esc(first)}`}</h1>
+      <p class="mute" style="margin-top:8px">${legacy ? 'Your account needs a second step at sign-in. Pick one; it takes about a minute.' : `You’re joining the Blank family tree as <b>${esc(role.name)}</b>. ${esc(role.text)}`}</p>
+      ${legacy ? '' : '<p class="mute">First, choose how you’ll sign in.</p>'}
+      <button class="choice" type="button" id="cPk" ${supported() ? '' : 'disabled'}>
+        <b>${icons.key} Use a passkey <span class="rec">Recommended</span></b>
+        <span>${supported() ? 'Sign in with your face, fingerprint or phone screen lock. Nothing to remember or type, and it can’t be stolen by a fake website.' : 'This browser doesn’t support passkeys. Try Safari, Chrome or Edge on an up-to-date phone or computer, or use the option below.'}</span>
+      </button>
+      <button class="choice" type="button" id="cApp">
+        <b>${icons.phone} ${legacy ? 'Use an authenticator app' : 'Use a password and an authenticator app'}</b>
+        <span>${legacy ? 'Keep your password and add a 6-digit code from an app like Google Authenticator, Microsoft Authenticator or 1Password.' : 'Pick a password, then add a 6-digit code from an app like Google Authenticator, Microsoft Authenticator or 1Password.'}</span>
+      </button>
+      <div class="err" id="err"></div>
+      <p class="small mute" style="margin-top:18px">Signing in as ${esc(me.email)}</p>`);
+    $('#cPk').onclick = passkey;
+    $('#cApp').onclick = () => me.factors.password ? app() : password();
+  }
+
+  async function passkey() {
+    const b = $('#cPk'); b.disabled = true; $('#err').textContent = '';
+    try { const r = await createPasskey(); me.factors.passkeys++; r.done ? codes(r.recoveryCodes) : location.href = '/'; }
+    catch (e) { $('#err').textContent = e.message; b.disabled = false; }
+  }
+
+  function password() {
+    show(`<div class="steps"><i class="on"></i><i class="on"></i><i></i></div>
+      <h1>Choose a password</h1>
+      <p class="mute" style="margin-top:8px">At least 12 characters. A short sentence is easy to remember and hard to guess, like <i>our dog Biscuit hates the mailman</i>.</p>
+      <form id="f"><input type="email" value="${esc(me.email)}" autocomplete="username" hidden readonly>
+        <label for="p1">Password</label><input id="p1" type="password" autocomplete="new-password" minlength="12" required>
+        <label for="p2">Type it again</label><input id="p2" type="password" autocomplete="new-password" minlength="12" required>
+        <button class="btn main wide" style="margin-top:18px">Next</button></form>
+      <div class="err" id="err"></div><p style="margin-top:14px"><button class="lk small" type="button" id="back">Back</button></p>`);
+    $('#back').onclick = start;
+    $('#f').onsubmit = async e => {
+      e.preventDefault(); $('#err').textContent = '';
+      if ($('#p1').value !== $('#p2').value) { $('#err').textContent = 'Those two don’t match.'; return; }
+      try { await api('POST', '/auth/password/set', { password: $('#p1').value }); me.factors.password = true; app(); } catch (x) { $('#err').textContent = x.message; }
+    };
+  }
+
+  async function app() {
+    show('<p class="mute">Getting your code ready…</p>');
+    let t; try { t = await api('POST', '/auth/totp/start', {}); } catch (e) { show(`<p class="err">${esc(e.message)}</p>`); return; }
+    show(`<div class="steps"><i class="on"></i><i class="on"></i><i class="on"></i></div>
+      <h1>Connect your authenticator app</h1>
+      <ol class="mute" style="padding-left:20px;margin:10px 0 0"><li>Open your authenticator app and add an account.</li><li>Scan this code with your phone’s camera.</li><li>Type the 6-digit code it shows.</li></ol>
+      <div class="qr" aria-label="QR code for your authenticator app">${t.qr}</div>
+      <details class="small"><summary class="mute" style="cursor:pointer">Can’t scan? Enter this key instead</summary><p class="secret" style="margin-top:8px">${esc(t.secret)}</p>
+        <p class="mute center">On this phone? <a href="${esc(t.uri)}">Open in your authenticator app</a></p></details>
+      <form id="f"><label for="c">6-digit code</label><input id="c" class="code-in" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+        <button class="btn main wide" style="margin-top:16px">Finish</button></form>
+      <div class="err" id="err"></div><p style="margin-top:14px"><button class="lk small" type="button" id="back">Back</button></p>`);
+    $('#back').onclick = start;
+    $('#f').onsubmit = async e => {
+      e.preventDefault(); $('#err').textContent = '';
+      try { const r = await api('POST', '/auth/totp/confirm', { code: $('#c').value }); r.done ? codes(r.recoveryCodes) : location.href = '/'; } catch (x) { $('#err').textContent = x.message; }
+    };
+  }
+
+  function codes(list) {
+    if (!list || !list.length) { location.href = '/'; return; }
+    show(`<h1>Save your recovery codes</h1>
+      <p class="mute" style="margin-top:8px">If you ever lose ${me.factors.passkeys ? 'your passkey' : 'your phone'}, each of these codes lets you in once. Keep them somewhere safe, like your password manager or a printed copy in a drawer.</p>
+      <div class="codes">${list.map(c => `<span>${esc(c)}</span>`).join('')}</div>
+      <div class="row noprint"><button class="btn sm" type="button" id="dl">Download</button><button class="btn sm" type="button" id="cp">Copy</button><button class="btn sm" type="button" id="pr">Print</button></div>
+      <label class="noprint" style="display:flex;gap:10px;align-items:center;font-weight:400;margin-top:20px"><input type="checkbox" id="ok" style="width:auto;accent-color:var(--acc)"> I’ve saved these codes</label>
+      <button class="btn main wide noprint" id="go" disabled style="margin-top:12px">Open the family tree</button>
+      ${me.factors.passkeys ? '<p class="small mute noprint" style="margin-top:14px">Tip: add a passkey on your other devices too, from your account page.</p>' : ''}`);
+    $('#dl').onclick = () => saveCodes(list, me.email);
+    $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(list.join('\n')); A.toast('Copied'); } catch (e) { A.toast('Select the codes and copy them'); } };
+    $('#pr').onclick = () => print();
+    $('#ok').onchange = e => $('#go').disabled = !e.target.checked;
+    $('#go').onclick = () => location.href = '/';
+  }
+
+  start();
+})();
+</script>
+</body></html>

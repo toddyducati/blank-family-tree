@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blank Family Tree · Your account</title>
+<link rel="stylesheet" href="/auth/assets/common.css">
+</head><body>
+<main class="wrap" style="max-width:720px">
+  <div class="top"><a class="brand" href="/" id="brand" style="margin:0"></a><div class="row"><a class="btn sm" href="/manage" id="mg" hidden>Family access</a><a class="btn sm" href="/">Back to the tree</a></div></div>
+  <div id="root"><p class="mute">Loading…</p></div>
+</main>
+<script src="/auth/assets/webauthn.js"></script>
+<script src="/auth/assets/common.js"></script>
+<script>
+(async () => {
+  const { $, esc, api, supported, createPasskey, toast, when, device, icons, ROLES, saveCodes } = A;
+  $('#brand').innerHTML = icons.tree + '<span>Blank Family Tree</span>';
+  let me, mine = [];
+  async function load() {
+    me = await api('GET', '/auth/me');
+    $('#mg').hidden = !(me.role === 'editor' || me.role === 'admin');
+    if (me.role === 'contributor' || me.role === 'editor' || me.role === 'admin') { try { mine = await api('GET', '/api/changes/mine'); } catch (e) { mine = []; } }
+    draw();
+  }
+  const run = (fn, ok, reload = true) => async e => { const b = e && e.currentTarget; if (b) b.disabled = true; try { await fn(); ok && toast(ok); if (reload) await load(); } catch (x) { if (x.message !== 'Cancelled') toast(x.message, 6000); } finally { if (b) b.disabled = false; } };
+
+  function draw() {
+    const f = me.factors, r = ROLES[me.role];
+    const canDropPw = f.password && f.passkeys > 0, canDropApp = f.totp && f.passkeys > 0;
+    $('#root').innerHTML = `
+    <div class="card sec">
+      <div class="between"><div><h1>${esc(me.name || me.email)}</h1><p class="mute" style="margin:4px 0 0">${esc(me.email)}</p></div><span class="pill ok">${esc(r.name)}</span></div>
+      <p class="mute small" style="margin:12px 0 0">${esc(r.text)}</p>
+      <form id="nm" class="row" style="margin-top:14px"><input id="nmI" value="${esc(me.name)}" aria-label="Your name" style="flex:1;min-width:180px"><button class="btn sm">Save name</button></form>
+    </div>
+
+    <div class="card sec">
+      <h2>${icons.key} Passkeys</h2>
+      <p class="mute">The easiest and safest way to sign in: your face, fingerprint or device PIN. Add one on each phone or computer you use.</p>
+      ${me.passkeys.length ? `<ul class="list">${me.passkeys.map(k => `<li><div class="ico">${icons.key}</div><div class="grow"><b>${esc(k.name)}</b><span class="small mute">Added ${esc(when(k.created))} · last used ${esc(when(k.lastUsed))}${k.synced ? ' · synced across your devices' : ''}</span></div>
+        <button class="btn sm" data-ren="${esc(k.id)}">Rename</button><button class="btn sm warn" data-rm="${esc(k.id)}" ${me.passkeys.length > 1 || (f.password && f.totp) ? '' : 'disabled title="Your only way to sign in"'}>Remove</button></li>`).join('')}</ul>` : '<p class="note">No passkeys yet.</p>'}
+      <button class="btn main" id="addPk" style="margin-top:12px" ${supported() ? '' : 'disabled'}>${icons.key} Add a passkey${me.passkeys.length ? ' on this device' : ''}</button>
+      ${supported() ? '' : '<p class="small mute" style="margin-top:8px">This browser doesn’t support passkeys.</p>'}
+    </div>
+
+    <div class="card sec">
+      <h2>${icons.phone} Authenticator app</h2>
+      <p class="mute">A 6-digit code from an app on your phone, asked for after your password.</p>
+      ${f.totp ? `<div class="row"><span class="pill ok">On</span><button class="btn sm" id="reApp">Move to a new phone</button><button class="btn sm warn" id="rmApp" ${canDropApp ? '' : 'disabled title="Needed with your password. Add a passkey first."'}>Turn off</button></div>`
+        : `<button class="btn" id="addApp">Set up an authenticator app</button>`}
+      <div id="appBox"></div>
+    </div>
+
+    <div class="card sec">
+      <h2>${icons.lock} Password</h2>
+      <p class="mute">${f.passkeys ? 'Optional when you have a passkey.' : 'Used together with your authenticator app.'}</p>
+      <div class="row">${f.password ? '<span class="pill ok">Set</span>' : '<span class="pill">Not set</span>'}
+        <button class="btn sm" id="setPw">${f.password ? 'Change password' : 'Add a password'}</button>
+        ${f.password ? `<button class="btn sm warn" id="rmPw" ${canDropPw ? '' : 'disabled'}>Remove</button>` : ''}</div>
+      ${f.password && !f.totp && !f.passkeys ? '<p class="small mute" style="margin-top:10px">Your password only works together with an authenticator app. Set one up above if you want to sign in without a passkey.</p>' : ''}
+    </div>
+
+    <div class="card sec">
+      <h2>${icons.life} Recovery codes</h2>
+      <p class="mute">One-time codes for when you can’t use your passkey or app.</p>
+      <div class="row"><span class="pill ${f.recoveryLeft > 3 ? 'ok' : f.recoveryLeft ? 'amber' : 'bad'}">${f.recoveryLeft} left</span><button class="btn sm" id="newCodes">Make new codes</button></div>
+      <div id="codesBox"></div>
+    </div>
+
+    <div class="card sec">
+      <h2>${icons.screen} Where you’re signed in</h2>
+      <ul class="list" style="margin-top:8px">${me.sessions.map(s => `<li><div class="ico">${icons.screen}</div><div class="grow"><b>${esc(device(s.ua))}${s.current ? ' <span class="pill ok">This browser</span>' : ''}</b><span class="small mute">Signed in ${esc(when(s.created))} · active ${esc(when(s.lastSeen))}</span></div>${s.current ? '' : `<button class="btn sm" data-end="${esc(s.id)}">Sign out</button>`}</li>`).join('')}</ul>
+      <div class="row" style="margin-top:12px">${me.sessions.length > 1 ? '<button class="btn sm" id="endOthers">Sign out everywhere else</button>' : ''}<form method="post" action="/logout" style="display:inline"><button class="btn sm">Sign out</button></form></div>
+    </div>
+
+    ${mine.length ? `<div class="card sec"><h2>Your suggestions</h2><p class="mute">Changes you made that go to an editor first.</p>
+      <ul class="list">${mine.map(g => `<li><div class="grow"><b>${esc(g.items.map(i => i.title).join(', '))}</b><span class="small mute">${esc(when(g.at))}${g.note ? ' · “' + esc(g.note) + '”' : ''}</span></div>
+      <span class="pill ${g.status === 'approved' ? 'ok' : g.status === 'rejected' ? 'bad' : 'amber'}">${g.status === 'pending' ? 'Waiting' : g.status === 'approved' ? 'Approved' : 'Not used'}</span>${g.status === 'pending' ? `<button class="btn sm" data-wd="${esc(g.group)}">Withdraw</button>` : ''}</li>`).join('')}</ul></div>` : ''}
+    `;
+
+    $('#nm').onsubmit = e => { e.preventDefault(); run(() => api('PATCH', '/auth/profile', { name: $('#nmI').value }), 'Saved')(); };
+    $('#addPk').onclick = run(async () => { const r = await createPasskey(); toast('Added ' + r.name); });
+    document.querySelectorAll('[data-ren]').forEach(b => b.onclick = run(async () => { const k = me.passkeys.find(x => x.id === b.dataset.ren); const n = prompt('Name this passkey', k.name); if (n) await api('PATCH', '/auth/passkey/' + encodeURIComponent(k.id), { name: n }); }));
+    document.querySelectorAll('[data-rm]').forEach(b => b.onclick = run(async () => { const k = me.passkeys.find(x => x.id === b.dataset.rm); if (!confirm(`Remove “${k.name}”? You won’t be able to sign in with it any more.`)) throw new Error('Cancelled'); await api('DELETE', '/auth/passkey/' + encodeURIComponent(k.id)); }, 'Passkey removed'));
+    const appSetup = async () => {
+      const t = await api('POST', '/auth/totp/start', {});
+      $('#appBox').innerHTML = `<div class="note" style="margin-top:14px"><p>Scan this with your authenticator app, then type the code it shows.</p><div class="qr">${t.qr}</div>
+        <details><summary style="cursor:pointer">Can’t scan?</summary><p class="secret" style="margin-top:8px">${esc(t.secret)}</p></details>
+        <form id="appF" class="row" style="margin-top:10px"><input id="appC" class="code-in" inputmode="numeric" autocomplete="one-time-code" maxlength="7" style="flex:1;min-width:160px" required><button class="btn main">Turn on</button></form></div>`;
+      $('#appC').focus();
+      $('#appF').onsubmit = e => { e.preventDefault(); run(() => api('POST', '/auth/totp/confirm', { code: $('#appC').value }), 'Authenticator app is on')(); };
+    };
+    $('#addApp') && ($('#addApp').onclick = run(appSetup, '', false));
+    $('#reApp') && ($('#reApp').onclick = run(appSetup, '', false));
+    $('#rmApp') && ($('#rmApp').onclick = run(async () => { if (!confirm('Turn off the authenticator app?')) throw new Error('Cancelled'); await api('DELETE', '/auth/totp'); }, 'Authenticator app turned off'));
+    $('#setPw').onclick = run(async () => {
+      const d = document.createElement('dialog');
+      d.innerHTML = `<form method="dialog"><h2>${f.password ? 'Change password' : 'Add a password'}</h2><p class="mute small" style="margin-top:8px">At least 12 characters. A short sentence works well. Other browsers where you’re signed in will be signed out.</p>
+        <input type="email" value="${esc(me.email)}" autocomplete="username" hidden readonly><label for="np">New password</label><input id="np" type="password" autocomplete="new-password" minlength="12" required>
+        <div class="err" id="npE"></div><div class="acts"><button class="btn" value="x" formnovalidate>Cancel</button><button class="btn main" value="ok">Save</button></div></form>`;
+      document.body.appendChild(d); d.showModal();
+      await new Promise(res => { d.querySelector('form').onsubmit = async e => { if (e.submitter && e.submitter.value === 'x') { d.close(); return; } e.preventDefault(); try { await api('POST', '/auth/password/set', { password: $('#np', d).value }); toast('Password saved'); d.close(); } catch (x) { $('#npE', d).textContent = x.message; } }; d.onclose = () => { d.remove(); res(); }; });
+    });
+    $('#rmPw') && ($('#rmPw').onclick = run(async () => { if (!confirm('Remove your password? You’ll sign in with your passkey.')) throw new Error('Cancelled'); await api('DELETE', '/auth/password'); }, 'Password removed'));
+    $('#newCodes').onclick = run(async () => {
+      if (f.recoveryLeft && !confirm('Make new codes? Your old ones will stop working.')) throw new Error('Cancelled');
+      const r = await api('POST', '/auth/recovery', {}); await load();
+      $('#codesBox').innerHTML = `<div class="codes">${r.codes.map(c => `<span>${esc(c)}</span>`).join('')}</div><div class="row"><button class="btn sm" id="dl">Download</button><button class="btn sm" id="cp">Copy</button></div><p class="small mute" style="margin-top:8px">Save these now. They won’t be shown again.</p>`;
+      $('#dl').onclick = () => saveCodes(r.codes, me.email);
+      $('#cp').onclick = async () => { await navigator.clipboard.writeText(r.codes.join('\n')); toast('Copied'); };
+    }, '', false);
+    document.querySelectorAll('[data-end]').forEach(b => b.onclick = run(() => api('POST', '/auth/sessions/revoke', { id: b.dataset.end }), 'Signed out'));
+    $('#endOthers') && ($('#endOthers').onclick = run(() => api('POST', '/auth/sessions/revoke', { id: 'others' }), 'Signed out everywhere else'));
+    document.querySelectorAll('[data-wd]').forEach(b => b.onclick = run(() => api('DELETE', '/api/changes/' + encodeURIComponent(b.dataset.wd)), 'Withdrawn'));
+  }
+  try { await load(); } catch (e) { location.href = '/login'; }
+})();
+</script>
+</body></html>
