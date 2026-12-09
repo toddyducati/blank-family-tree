@@ -17,7 +17,8 @@ services:
     image: caddy:2
     restart: unless-stopped
     ports: ["80:80", "443:443"]
-    env_file: /opt/blank-family-tree/.env
+    environment:
+      - SITE_DOMAIN=${SITE_DOMAIN:?SITE_DOMAIN must be set}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
