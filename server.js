@@ -97,7 +97,7 @@ app.get('/healthz', (req, res) => res.json({ ok: true, version: process.env.APP_
 
 // Accounts, sign-in and roles (lib/auth.js); suggested changes from contributors (lib/review.js)
 const mail = require('./lib/mail')({ db, SECRET, now });
-const { need, current, audit, recent, prefs } = require('./lib/auth')({ app, db, SECRET, API_TOKEN, now, mail });
+const { need, current, audit, recent, prefs, homeInfo } = require('./lib/auth')({ app, db, SECRET, API_TOKEN, now, mail });
 require('./lib/mail').routes({ app, need, mail, recent, audit });
 const { propose } = require('./lib/review')({ app, db, need, audit, now, qGet, writeRecord, deleteRecord, announce, validId, cleanData, COLLECTIONS, mail, prefs });
 
@@ -111,7 +111,7 @@ app.get('/setup', (req, res, next) => { const c = current(req); if (!c) return r
 app.get('/account', need('viewer'), page('account.html'));
 app.get('/manage', need('editor'), page('manage.html'));
 
-app.get('/api/me', need('viewer'), (req, res) => res.json({ id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role }));
+app.get('/api/me', need('viewer'), (req, res) => res.json({ id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role, ...(req.user.api ? {} : homeInfo(req.user.id)) }));
 
 // Records
 function coll(req, res) { const c = req.params.coll; if (!COLLECTIONS.has(c)) { res.status(404).json({ error: 'unknown collection' }); return null; } return c; }

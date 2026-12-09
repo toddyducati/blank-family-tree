@@ -20,6 +20,10 @@
 .dns code{font:13px ui-monospace,Menlo,monospace;word-break:break-all}
 .dns td{min-width:90px}.act time{color:var(--mute)}
 @media (max-width:600px){.grid2{grid-template-columns:1fr}.ppl>li{grid-template-columns:auto 1fr}.ppl .side{grid-column:2/3}.ppl .meta{grid-column:2/3}.top .brand span{display:none}.act li{grid-template-columns:1fr}}
+.tp-o,.tp-sel{display:flex;flex-direction:column;gap:1px;width:100%;text-align:left;padding:9px 12px;margin-bottom:6px;border:1px solid var(--line);border-radius:10px;background:var(--card,transparent);color:inherit;font:inherit;cursor:pointer;min-height:46px}
+.tp-o:hover{border-color:var(--acc)}.tp-o small,.tp-sel small{font-size:13px;opacity:.72;display:block}
+.tp-sel{flex-direction:row;justify-content:space-between;align-items:center;cursor:default;border-color:var(--acc);border-width:2px}
+.tp-q{margin-top:2px}.tp-q[hidden],.tp-res[hidden]{display:none}.ppl .meta .lk{font-size:13px}
 </style>
 </head><body>
 <main class="wrap">
@@ -53,6 +57,52 @@
   let users = [];
   const initials = u => (u.name || u.email).split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+  // ----- linking an account to a person in the tree (their home base) -----
+  let tree = null;
+  async function loadTree() { if (!tree) tree = new Map((await api('GET', '/api/people')).docs.map(d => [d.id, d.data])); return tree; }
+  const pname = d => [d.given, d.surname].filter(Boolean).join(' ') || 'Unnamed';
+  function phint(d) {
+    const par = [d.fatherId, d.motherId].map(i => tree.get(i)).filter(Boolean).map(pname);
+    if (par.length) return (d.sex === 'M' ? 'Son' : d.sex === 'F' ? 'Daughter' : 'Child') + ' of ' + par.join(' and ');
+    const sp = (d.spouseIds || []).map(i => tree.get(i)).filter(Boolean).map(pname); return sp.length ? 'Married to ' + sp[0] : '';
+  }
+  // A small "who are they in the tree?" chooser. Shows name matches first, and a search for everyone else. Names only.
+  function treePicker(host, { getName, value }) {
+    let chosen = value || null, timer = 0, sug = [];
+    host.innerHTML = `<div class="tp-cur"></div><div class="tp-sug"></div><input class="tp-q" type="search" autocomplete="off" placeholder="Search the tree by name" aria-label="Search the tree by name"><div class="tp-res"></div>`;
+    const cur = host.querySelector('.tp-cur'), sg = host.querySelector('.tp-sug'), q = host.querySelector('.tp-q'), res = host.querySelector('.tp-res');
+    const opt = (id, name, hint) => `<button type="button" class="tp-o" data-p="${esc(id)}"><b>${esc(name)}</b>${hint ? `<small>${esc(hint)}</small>` : ''}</button>`;
+    function draw() {
+      const d = chosen && tree && tree.get(chosen);
+      cur.innerHTML = d ? `<div class="tp-sel"><div><b>${esc(pname(d))}</b><small>${esc(phint(d))}</small></div><button type="button" class="lk small" data-clear>Remove</button></div>` : '';
+      sg.innerHTML = !d && sug.length ? `<p class="small mute" style="margin:0 0 6px">In the tree with that name:</p>` + sug.map(c => opt(c.id, c.name, c.hint)).join('') : '';
+      q.hidden = !!d; res.hidden = !!d;
+    }
+    async function suggest() { const n = (getName() || '').trim(); if (chosen || n.split(/\s+/).length < 2) { sug = []; draw(); return; } try { sug = await api('GET', '/api/admin/match?name=' + encodeURIComponent(n)); } catch (e) { sug = []; } draw(); }
+    host.addEventListener('click', e => {
+      const o = e.target.closest('[data-p]'); if (o) { chosen = o.dataset.p; q.value = ''; res.innerHTML = ''; draw(); return; }
+      if (e.target.closest('[data-clear]')) { chosen = null; draw(); suggest(); }
+    });
+    q.addEventListener('input', () => {
+      const w = q.value.toLowerCase().split(/\s+/).filter(Boolean); if (!w.length || w.join('').length < 2) { res.innerHTML = ''; return; }
+      const hits = [...tree].filter(([, d]) => !d.dDate && !d.dPlace && w.every(x => pname(d).toLowerCase().includes(x))).slice(0, 6);
+      res.innerHTML = hits.length ? hits.map(([id, d]) => opt(id, pname(d), phint(d))).join('') : '<p class="small mute" style="margin:6px 0 0">No one living by that name is in the tree.</p>';
+    });
+    loadTree().then(() => { draw(); suggest(); });
+    return { get value() { return chosen; }, nameChanged() { clearTimeout(timer); timer = setTimeout(suggest, 350); } };
+  }
+  function linkTree(u) {
+    const d = document.createElement('dialog');
+    d.innerHTML = `<form><h2>Who is ${esc(u.name)} in the tree?</h2><p class="mute small" style="margin-top:6px">When they sign in, the tree opens on this person and shows how everyone is related to them.</p>
+      <div class="tp" id="lT" style="margin-top:14px"></div><div class="err" id="lErr"></div>
+      <div class="acts"><button class="btn" type="button" data-x>Cancel</button><button class="btn main">Save</button></div></form>`;
+    document.body.appendChild(d); d.showModal(); d.querySelector('[data-x]').onclick = () => d.close(); d.onclose = () => d.remove();
+    const pick = treePicker($('#lT', d), { getName: () => u.name, value: u.personId });
+    d.querySelector('form').onsubmit = async e => {
+      e.preventDefault();
+      try { await api('PATCH', '/api/admin/users/' + u.id, { personId: pick.value }); d.close(); toast(pick.value ? 'Linked to the tree' : 'No longer linked to the tree'); people(); } catch (x) { $('#lErr', d).textContent = x.message; }
+    };
+  }
   async function people() {
     users = await api('GET', '/api/admin/users');
     const active = users.filter(u => u.status !== 'disabled'), off = users.filter(u => u.status === 'disabled');
@@ -67,7 +117,7 @@
             ${u.status === 'invited' ? '<button data-link>Make a new invite link</button>' : u.status === 'active' ? '<button data-reset>Reset their sign-in…</button>' : ''}
             ${u.status === 'disabled' ? '<button data-on>Turn back on</button>' : '<button data-off>Turn off access</button>'}
             <button class="danger" data-del>Remove</button></div></div>`}</div>
-        <div class="meta">${status}${methods}<span class="small mute">${u.lastSeen ? 'Active ' + esc(when(u.lastSeen)) : u.status === 'invited' ? 'Added ' + esc(when(u.created)) : ''}</span></div></li>`;
+        <div class="meta">${status}${methods}<button type="button" class="lk small" data-tree>${u.personName ? 'In the tree as ' + esc(u.personName) + (u.personConfirmed ? '' : ' (waiting for them to confirm)') : u.notInTree ? 'Not in the tree · link them' : 'Not linked to the tree yet · link them'}</button><span class="small mute">${u.lastSeen ? 'Active ' + esc(when(u.lastSeen)) : u.status === 'invited' ? 'Added ' + esc(when(u.created)) : ''}</span></div></li>`;
     };
     $('#pane').innerHTML = `<div class="card">
       <div class="between"><div><h2>People</h2><p class="mute small" style="margin:4px 0 0">${active.length} ${active.length === 1 ? 'person' : 'people'} can use the family tree.</p></div><button class="btn main" id="inv">Invite someone</button></div>
@@ -85,6 +135,7 @@
         try { await api('PATCH', '/api/admin/users/' + u.id, { role }); toast(`${u.name} is now ${ROLES[role].name === 'Admin' ? 'an' : 'a'} ${ROLES[role].name.toLowerCase()}`); } catch (x) { toast(x.message, 6000); }
         people();
       };
+      if (q('[data-tree]')) q('[data-tree]').onclick = () => linkTree(u);
       const more = q('[data-more]'); if (more) { const m = more.nextElementSibling; more.onclick = e => { e.stopPropagation(); document.querySelectorAll('.menu>div').forEach(x => x !== m && (x.hidden = true)); m.hidden = !m.hidden; }; }
       const act = (sel, fn) => { const b = q(sel); if (b) b.onclick = async () => { q('.menu>div').hidden = true; try { await fn(); } catch (x) { if (x.message !== 'Cancelled') toast(x.message, 6000); } people(); }; };
       act('[data-link]', async () => showLink(u, await api('POST', `/api/admin/users/${u.id}/link`, { sendEmail: mailReady })));
@@ -101,14 +152,17 @@
     d.innerHTML = `<form><h2>Invite someone</h2><p class="mute small" style="margin-top:6px">You’ll get a private link to send them. It works once and expires in 7 days.</p>
       <label for="iN">Name</label><input id="iN" autocomplete="off" required>
       <label for="iE">Email</label><input id="iE" type="email" autocomplete="off" required>
+      <label>Who are they in the tree? <span class="small mute" style="font-weight:400">(optional)</span></label><p class="small mute" style="margin:0 0 6px">The tree will open on them, with everyone described by how they’re related. If you skip this, they’re asked when they first sign in.</p><div class="tp" id="iT"></div>
       <label>What can they do?</label><div class="roles">${Object.entries(ROLES).map(([k, r]) => `<label><input type="radio" name="r" value="${k}" ${k === 'contributor' ? 'checked' : ''}><div><b>${r.name}</b><span>${r.text}</span></div></label>`).join('')}</div>
       <label style="display:flex;gap:10px;align-items:center;font-weight:400;margin-top:16px"><input type="checkbox" id="iM" style="width:auto;accent-color:var(--acc)" ${mailReady ? 'checked' : 'disabled'}> Email the invitation to them${mailReady ? '' : ' <span class="small mute">(set up email first, under Email)</span>'}</label>
       <div class="err" id="iErr"></div><div class="acts"><button class="btn" type="button" data-x>Cancel</button><button class="btn main">${mailReady ? 'Send invitation' : 'Create invite link'}</button></div></form>`;
     document.body.appendChild(d); d.showModal();
     d.querySelector('[data-x]').onclick = () => d.close(); d.onclose = () => d.remove();
+    const pick = treePicker($('#iT', d), { getName: () => $('#iN', d).value });
+    $('#iN', d).addEventListener('input', () => pick.nameChanged());
     d.querySelector('form').onsubmit = async e => {
       e.preventDefault();
-      try { const r = await api('POST', '/api/admin/users', { name: $('#iN', d).value, email: $('#iE', d).value, role: d.querySelector('[name=r]:checked').value, sendEmail: $('#iM', d).checked }); d.close(); showLink(r.user, r); people(); }
+      try { const r = await api('POST', '/api/admin/users', { personId: pick.value || undefined, name: $('#iN', d).value, email: $('#iE', d).value, role: d.querySelector('[name=r]:checked').value, sendEmail: $('#iM', d).checked }); d.close(); showLink(r.user, r); people(); }
       catch (x) { $('#iErr', d).textContent = x.message; }
     };
   }

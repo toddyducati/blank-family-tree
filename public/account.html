@@ -13,9 +13,12 @@
 (async () => {
   const { $, esc, api, supported, createPasskey, toast, when, device, icons, ROLES, saveCodes } = A;
   $('#brand').innerHTML = icons.tree + '<span>Blank Family Tree</span>';
-  let me, mine = [];
+  let me, mine = [], hb = {}, tree = null;
+  const pname = d => [d.given, d.surname].filter(Boolean).join(' ') || 'Unnamed';
+  const phint = d => { const par = [d.fatherId, d.motherId].map(i => tree.get(i)).filter(Boolean).map(pname); return par.length ? (d.sex === 'M' ? 'Son' : d.sex === 'F' ? 'Daughter' : 'Child') + ' of ' + par.join(' and ') : ''; };
   async function load() {
     me = await api('GET', '/auth/me');
+    try { hb = await api('GET', '/api/me'); } catch (e) { hb = {}; }
     $('#mg').hidden = !(me.role === 'editor' || me.role === 'admin');
     if (me.role === 'contributor' || me.role === 'editor' || me.role === 'admin') { try { mine = await api('GET', '/api/changes/mine'); } catch (e) { mine = []; } }
     draw();
@@ -30,6 +33,16 @@
       <div class="between"><div><h1>${esc(me.name || me.email)}</h1><p class="mute" style="margin:4px 0 0">${esc(me.email)}</p></div><span class="pill ok">${esc(r.name)}</span></div>
       <p class="mute small" style="margin:12px 0 0">${esc(r.text)}</p>
       <form id="nm" class="row" style="margin-top:14px"><input id="nmI" value="${esc(me.name)}" aria-label="Your name" style="flex:1;min-width:180px"><button class="btn sm">Save name</button></form>
+    </div>
+
+    <div class="card sec">
+      <h2>${icons.tree} You in the family tree</h2>
+      ${hb.person ? `<p class="mute">The tree opens on you, and everyone is described by how they’re related to you.</p>
+        <div class="between" style="margin-top:10px"><div><b>${esc(hb.person.name)}</b><div class="small mute">${esc(hb.person.hint || '')}${hb.personConfirmed ? '' : ' · not confirmed yet'}</div></div>
+        <div class="row">${hb.personConfirmed ? '' : '<button class="btn sm main" id="hbYes">Yes, that’s me</button>'}<button class="btn sm" id="hbNo">${hb.personConfirmed ? 'Change' : 'That’s not me'}</button></div></div>`
+      : `<p class="mute">Find yourself and the tree will open on you, with everyone described by how they’re related to you.</p>
+        ${(hb.candidates || []).map(c => `<button class="choice" type="button" data-hb="${esc(c.id)}" style="margin-top:8px"><b>${esc(c.name)}</b><span>${esc(c.hint || '')}</span></button>`).join('')}
+        <input id="hbQ" type="search" autocomplete="off" placeholder="Search the tree for your name" aria-label="Search the tree for your name" style="margin-top:10px"><div id="hbR"></div>`}
     </div>
 
     <div class="card sec">
@@ -81,6 +94,17 @@
     `;
 
     $('#nm').onsubmit = e => { e.preventDefault(); run(() => api('PATCH', '/auth/profile', { name: $('#nmI').value }), 'Saved')(); };
+    const iAm = id => run(() => api('PUT', '/api/me/person', { personId: id }), 'Saved. The tree now opens on you.')();
+    $('#hbYes') && ($('#hbYes').onclick = () => iAm(hb.personId));
+    $('#hbNo') && ($('#hbNo').onclick = run(() => api('PUT', '/api/me/person', { personId: null, notInTree: true })));
+    document.querySelectorAll('[data-hb]').forEach(b => b.onclick = () => iAm(b.dataset.hb));
+    $('#hbQ') && ($('#hbQ').oninput = async e => {
+      if (!tree) tree = new Map((await api('GET', '/api/people')).docs.map(d => [d.id, d.data]));
+      const w = e.target.value.toLowerCase().split(/\s+/).filter(Boolean), R = $('#hbR'); if (w.join('').length < 2) { R.innerHTML = ''; return; }
+      const hits = [...tree].filter(([, d]) => !d.dDate && !d.dPlace && w.every(x => pname(d).toLowerCase().includes(x))).slice(0, 6);
+      R.innerHTML = hits.length ? hits.map(([id, d]) => `<button class="choice" type="button" data-hb="${esc(id)}" style="margin-top:8px"><b>${esc(pname(d))}</b><span>${esc(phint(d))}</span></button>`).join('') : '<p class="small mute" style="margin-top:8px">No one living by that name is in the tree yet.</p>';
+      R.querySelectorAll('[data-hb]').forEach(b => b.onclick = () => iAm(b.dataset.hb));
+    });
     $('#addPk').onclick = run(async () => { const r = await createPasskey(); toast('Added ' + r.name); });
     document.querySelectorAll('[data-ren]').forEach(b => b.onclick = run(async () => { const k = me.passkeys.find(x => x.id === b.dataset.ren); const n = prompt('Name this passkey', k.name); if (n) await api('PATCH', '/auth/passkey/' + encodeURIComponent(k.id), { name: n }); }));
     document.querySelectorAll('[data-rm]').forEach(b => b.onclick = run(async () => { const k = me.passkeys.find(x => x.id === b.dataset.rm); if (!confirm(`Remove “${k.name}”? You won’t be able to sign in with it any more.`)) throw new Error('Cancelled'); await api('DELETE', '/auth/passkey/' + encodeURIComponent(k.id)); }, 'Passkey removed'));
