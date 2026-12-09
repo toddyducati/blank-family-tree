@@ -286,7 +286,7 @@
     const ready = c && live.length && live.some(k => k.last_used_at);
     const setup = !c ? '' : `<div class="card">
       <div class="between"><div><h2>Automatic research</h2><p class="mute small" style="margin:4px 0 0">The research assistant checks people when they are added or changed, rates every fact against records, and works on the thinnest branches each week. What it finds goes straight into the tree, with its sources.</p></div>
-        <span class="pill ${ready && c.fireUrl ? 'ok' : 'amber'}">${ready && c.fireUrl ? 'On' : 'Needs setup'}</span></div>
+        <span class="pill ${ready ? 'ok' : 'amber'}">${ready && c.fireUrl && c.hasToken ? 'On · starts right away' : ready ? 'On · runs once a day' : 'Needs setup'}</span></div>
       <ol class="steps">
         <li><h3 style="margin:0">Research key</h3>
           <p class="small mute" style="margin:4px 0 8px">The research assistant’s own sign-in. It can add and rate facts with sources, but can’t delete anything, change accounts or approve suggestions. Claude’s cloud environment sends it with each request, so it never appears in a chat.</p>
@@ -308,7 +308,7 @@
           <label style="display:flex;gap:10px;align-items:center;font-weight:600;margin-top:12px"><input type="checkbox" id="wOn" style="width:auto;accent-color:var(--acc)" ${c.weekly ? 'checked' : ''}> Pick the thinnest branches every week</label>
           <label style="display:flex;gap:10px;align-items:center;font-weight:600;margin-top:8px"><input type="checkbox" id="wMail" style="width:auto;accent-color:var(--acc)" ${c.emailSummary ? 'checked' : ''}> Email admins a summary after each research run</label>
           <p class="small mute" style="margin:6px 0 0">Thinnest = missing parents, dates or sources, or rated low, with direct ancestors of family members counted double. ${c.lastWeekly ? 'Last pass ' + esc(when(c.lastWeekly)) + '.' : ''}</p>
-          <div class="row" style="margin-top:12px"><button class="btn" id="wSave">Save</button><button class="btn" id="wNow">Run the weekly pass now</button></div></li>
+          <div class="row" style="margin-top:12px"><button class="btn" id="wSave">Save</button><button class="btn" id="wNow">${c.fireUrl && c.hasToken ? 'Run the weekly pass now' : 'Queue the weekly pass now'}</button></div></li>
       </ol></div>`;
     $('#pane').innerHTML = setup + `<div class="card"><h2>Research queue</h2><p class="mute small" style="margin:4px 0 14px">${q.open.length ? q.open.length + ' waiting or in progress.' : 'Nothing waiting.'} ${q.counts.done ? q.counts.done + ' done so far.' : ''}</p>
       ${q.open.length ? `<ul class="rq">${q.open.map(task).join('')}</ul>` : ''}
@@ -332,7 +332,7 @@
     $('#rGo').onclick = async e => { e.currentTarget.disabled = true; try { const r = await api('POST', '/api/admin/research/start', {}); toast(r.fire.ok ? 'Started. It shows in Claude in a moment.' : (r.fire.error || r.fire.skipped), 7000); } catch (x) { toast(x.message, 6000); } research(); };
     const weekly = () => { const [d, h] = toUTC(+$('#wDay').value, +$('#wHr').value); return { emailSummary: $('#wMail').checked, weekly: $('#wOn').checked, weeklyDay: d, weeklyHour: h, perWeek: +$('#wN').value || 5 }; };
     $('#wSave').onclick = async () => { try { await api('PUT', '/api/admin/research', weekly()); toast('Saved'); research(); } catch (x) { toast(x.message, 6000); } };
-    $('#wNow').onclick = async () => { try { await api('PUT', '/api/admin/research', weekly()); const r = await api('POST', '/api/admin/research/start', { weekly: true }); toast(`Queued ${r.queued} ${r.queued === 1 ? 'person' : 'people'}.` + (r.fire.ok ? ' Research is starting.' : ''), 6000); } catch (x) { toast(x.message, 6000); } research(); };
+    $('#wNow').onclick = async () => { try { await api('PUT', '/api/admin/research', weekly()); const r = await api('POST', '/api/admin/research/start', { weekly: true }); toast(`Queued ${r.queued} ${r.queued === 1 ? 'person' : 'people'}. ` + (r.fire.ok ? 'Research is starting now.' : c.fireUrl && c.hasToken ? 'Couldn’t start a run: ' + (r.fire.error || r.fire.skipped) : 'They wait for the next daily run, because instant start (step 2) isn’t set up yet.'), 9000); } catch (x) { toast(x.message, 6000); } research(); };
   }
 
   // ---------------- Activity ----------------
