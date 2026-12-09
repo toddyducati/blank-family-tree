@@ -9,6 +9,7 @@
       try {
         const m = JSON.parse(ev.data);
         if (m.coll === 'changes') counts();
+        if (m.coll) window.dispatchEvent(new CustomEvent('bft-change', { detail: m }));
         if (m.coll && subs.has(m.coll)) subs.get(m.coll).forEach(f => f());
         if (m.hello) subs.forEach(set => set.forEach(f => f()));
       } catch (e) { }
