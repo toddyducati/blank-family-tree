@@ -67,10 +67,17 @@
       }
     };
   }
+  // Things that happen only in this browser (a download, a GEDCOM import) go in the family audit log too.
+  function report(kind, what, extra) {
+    try { fetch('/api/ledger/event', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, what, ...(extra || {}) }) }).catch(() => { }); } catch (e) { }
+  }
+  window.bftLog = report;
   const caps = {
     db: { collection },
     downloads: {
       async save({ filename, data }) {
+        const ged = /\.ged$/i.test(filename || '');
+        report(ged ? 'export' : 'download', ged ? 'the tree as GEDCOM' : 'a file', { filename: filename || '', size: data && (data.size || data.length) || 0, format: ged ? 'GEDCOM' : undefined });
         const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data]));
         const a = document.createElement('a'); a.href = url; a.download = filename || 'download';
         document.body.appendChild(a); a.click(); a.remove();

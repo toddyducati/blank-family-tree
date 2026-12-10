@@ -25,6 +25,21 @@
 .tp-sel{flex-direction:row;justify-content:space-between;align-items:center;cursor:default;border-color:var(--acc);border-width:2px}
 .rq{list-style:none;margin:0;padding:0}.rq li{padding:12px 0;border-top:1px solid var(--line)}.rq li:first-child{border-top:0}.rq p{margin:4px 0;white-space:pre-wrap}
 .steps{counter-reset:s;list-style:none;padding:0;margin:0;display:block!important;columns:auto!important}.steps>li{display:block;max-width:640px;counter-increment:s;position:relative;padding:0 0 0 38px;margin:18px 0}.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:var(--soft)}
+.au-top{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.au-seal{display:flex;gap:12px;align-items:center}.au-seal .ic{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-size:22px;flex:none;background:var(--soft)}
+.au-seal.ok .ic{background:color-mix(in srgb,var(--acc) 14%,transparent);color:var(--ok)}.au-seal.bad .ic{background:color-mix(in srgb,#b3261e 12%,transparent);color:var(--warn)}
+.au-hash{font:12px ui-monospace,Menlo,monospace;color:var(--mute);word-break:break-all}
+.au-f input{width:100%;box-sizing:border-box;font:16px system-ui;padding:12px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);border-radius:10px;background:transparent;color:inherit}
+.au-f{display:grid;grid-template-columns:1.2fr 1.4fr .8fr .8fr;gap:10px;margin:4px 0 10px}.au-f label{font-size:13px;margin:0 0 4px}
+.au-cats{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.au-cats button{border:1px solid var(--line);background:var(--card);color:inherit;border-radius:99px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer;min-height:34px}
+.au-cats button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}.au-cats button span{opacity:.7;margin-left:4px;font-size:12px}
+.au{list-style:none;margin:0;padding:0;font-size:14px}.au>li{border-top:1px solid var(--line)}.au>li:first-child{border-top:0}
+.au details>summary{list-style:none;display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:start;padding:10px 2px;cursor:pointer}
+.au details>summary::-webkit-details-marker{display:none}.au .ci{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--soft);font-size:14px}
+.au .ln{line-height:1.45}.au .sub{display:block;color:var(--mute);font-size:13px;margin-top:2px}.au time{color:var(--mute);font-size:13px;white-space:nowrap;text-align:right}
+.au li.bad .ci{background:color-mix(in srgb,#b3261e 12%,transparent)}.au li.bad .ln b:first-child{color:var(--warn)}
+.au .more{padding:0 0 14px 38px}.au .kv{display:grid;grid-template-columns:130px 1fr;gap:4px 12px;font-size:13px;margin-top:8px}.au .kv dt{color:var(--mute)}.au .kv dd{margin:0;word-break:break-word}
+@media (max-width:700px){.au-f{grid-template-columns:1fr 1fr}.au details>summary{grid-template-columns:28px 1fr}.au time{grid-column:2;text-align:left}.au .more{padding-left:0}.au .kv{grid-template-columns:1fr}}
 .tp-q{margin-top:2px}.tp-q[hidden],.tp-res[hidden]{display:none}.ppl .meta .lk{font-size:13px}
 </style>
 </head><body>
@@ -42,7 +57,8 @@
   $('#brand').innerHTML = icons.tree + '<span>Blank Family Tree</span>';
   const me = await api('GET', '/auth/me').catch(() => { location.href = '/login'; });
   const isAdmin = me.role === 'admin';
-  const TABS = [['review', 'Suggestions'], ['research', 'Research'], ...(isAdmin ? [['people', 'People'], ['email', 'Email'], ['activity', 'Activity']] : [])];
+  const TABS = [['review', 'Suggestions'], ['research', 'Research'], ...(isAdmin ? [['people', 'People'], ['email', 'Email'], ['audit', 'Audit log']] : [])];
+  if (location.hash === '#activity') history.replaceState(null, '', '#audit');
   let tab = (location.hash.slice(1) && TABS.some(t => t[0] === location.hash.slice(1))) ? location.hash.slice(1) : (isAdmin ? 'people' : 'review');
   let pending = 0, names = new Map();
 
@@ -51,7 +67,7 @@
     $('#tabs').innerHTML = TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" data-t="${k}">${l}${k === 'review' && pending ? `<span class="n">${pending}</span>` : ''}</button>`).join('');
     document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', '#' + tab); drawTabs(); draw(); });
   }
-  const draw = () => ({ people, review, activity, email, research })[tab]();
+  const draw = () => ({ people, review, audit, email, research })[tab]();
   let mailReady = false;
   if (isAdmin) api('GET', '/api/admin/mail').then(m => { mailReady = m.ready; }).catch(() => { });
 
@@ -335,11 +351,88 @@
     $('#wNow').onclick = async () => { try { await api('PUT', '/api/admin/research', weekly()); const r = await api('POST', '/api/admin/research/start', { weekly: true }); toast(`Queued ${r.queued} ${r.queued === 1 ? 'person' : 'people'}. ` + (r.fire.ok ? 'Research is starting now.' : c.fireUrl && c.hasToken ? 'Couldn’t start a run: ' + (r.fire.error || r.fire.skipped) : 'They wait for the next daily run, because instant start (step 2) isn’t set up yet.'), 9000); } catch (x) { toast(x.message, 6000); } research(); };
   }
 
-  // ---------------- Activity ----------------
-  async function activity() {
-    const rows = await api('GET', '/api/admin/audit');
-    $('#pane').innerHTML = `<div class="card"><h2>Recent activity</h2><p class="mute small" style="margin:4px 0 14px">Sign-ins, access changes and reviews, newest first.</p>
-      ${rows.length ? `<ul class="act">${rows.map(r => `<li><time datetime="${esc(r.at)}" title="${esc(new Date(r.at).toLocaleString())}">${esc(when(r.at))}</time><div><b>${esc(r.actor || r.target || 'Someone')}</b> ${esc(r.action)}${r.target && r.target !== r.actor ? ' <b>' + esc(r.target) + '</b>' : ''}${r.detail ? ' <span class="mute">· ' + esc(r.detail) + '</span>' : ''}${r.ip ? ` <span class="mute small">· ${esc(r.ip)}</span>` : ''}</div></li>`).join('')}</ul>` : '<div class="empty">No activity yet.</div>'}</div>`;
+  // ---------------- Audit log ----------------
+  // Every sign-in, change, view, export and setting, newest first, in a hash chain the server checks hourly.
+  const CATL = { signin: ['Sign-ins', '🔑'], security: ['Sign-in methods', '🛡'], access: ['People & roles', '👥'], edit: ['Tree edits', '✏️'], review: ['Suggestions', '💬'],
+    research: ['Research', '🔎'], view: ['Views', '👁'], export: ['Downloads', '⬇️'], settings: ['Settings', '⚙️'], email: ['Email', '✉️'], audit: ['Audit log', '⛓'], other: ['Other', '•'] };
+  const AU = { cat: '', actor: '', q: '', from: '', to: '', rows: [], next: null, check: null };
+  function device(ua) {
+    if (!ua) return '';
+    const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : '';
+    const br = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /curl|python|node|axios|undici/i.test(ua) ? 'a script' : '';
+    return [br, os].filter(Boolean).join(' on ') || ua.slice(0, 60);
+  }
+  const isBad = r => /failed|refused|PROBLEMS/.test(r.action + ' ' + r.target) && r.category !== 'audit' || (r.category === 'audit' && /PROBLEMS|failed/.test(r.target + r.action));
+  function auditDetail(r) {
+    const d = r.detail, parts = [];
+    if (d && typeof d === 'object' && d.changes) {
+      const rows = Object.entries(d.changes);
+      if (rows.length) parts.push(`<table class="diff"><thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead><tbody>${rows.map(([k, [a, b]]) => `<tr><th>${esc(LABEL[k] || k)}</th><td class="old">${a == null ? '<span class="mute">(empty)</span>' : val(k, a && a.cut ? a.start + '…' : a)}</td><td class="new">${b == null ? '<span class="mute">(empty)</span>' : val(k, b && b.cut ? b.start + '…' : b)}</td></tr>`).join('')}</tbody></table>`);
+    }
+    const kv = [];
+    if (d && typeof d === 'object') for (const [k, v] of Object.entries(d)) { if (k === 'changes') continue; kv.push([k === 'by' ? 'Recorded as' : k === 'version' ? 'Record version' : k, esc(typeof v === 'string' ? v : JSON.stringify(v))]); }
+    else if (d) kv.push(['Detail', esc(String(d))]);
+    if (r.coll === 'people' && r.rid && r.action !== 'deleted a person') kv.push(['In the tree', `<a href="/#${encodeURIComponent(r.rid)}">Open ${esc(r.target || r.rid)}</a>`]);
+    if (r.ip) kv.push(['IP address', esc(r.ip)]); if (r.ua) kv.push(['Device', `${esc(device(r.ua))} <span class="mute small">${esc(r.ua)}</span>`]);
+    if (r.session) kv.push(['Sitting', esc(r.session === 'key' ? 'research key' : r.session)]);
+    if (r.role) kv.push(['Role then', esc(r.role)]);
+    kv.push(['Entry', esc('#' + r.seq + ' · ' + new Date(r.at).toLocaleString())]);
+    kv.push(['Hash', `<span class="au-hash">${esc(r.hash)}</span>`], ['Links to', `<span class="au-hash">${esc(r.prev)}</span>`]);
+    parts.push(`<dl class="kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`);
+    return parts.join('');
+  }
+  function auditRow(r) {
+    const [, icon] = CATL[r.category] || CATL.other, who = r.actor || 'Someone';
+    const sub = [CATL[r.category] ? CATL[r.category][0] : r.category, device(r.ua), r.ip].filter(Boolean).join(' · ');
+    return `<li class="${isBad(r) ? 'bad' : ''}"><details><summary><span class="ci" aria-hidden="true">${icon}</span><span class="ln"><b>${esc(who)}</b> ${esc(r.action)}${r.target && r.target !== r.actor ? ' <b>' + esc(r.target) + '</b>' : ''}<span class="sub">${esc(sub)}</span></span>
+      <time datetime="${esc(r.at)}" title="${esc(new Date(r.at).toLocaleString())}">${esc(when(r.at))}</time></summary><div class="more">${auditDetail(r)}</div></details></li>`;
+  }
+  function sealCard(c) {
+    const st = !c ? '' : c.ok ? 'ok' : 'bad';
+    const head = c && c.head ? `Latest entry #${c.head.seq} · <span class="au-hash" title="${esc(c.head.hash)}">${esc(c.head.hash.slice(0, 16))}…</span>` : '';
+    return `<div class="au-top"><div class="au-seal ${st}"><div class="ic" aria-hidden="true">${!c ? '⛓' : c.ok ? '✓' : '!'}</div><div>
+        <h2 style="margin:0">${!c ? 'Not checked yet' : c.ok ? 'Intact: nothing has been altered' : 'Problems found'}</h2>
+        <div class="small mute">${c ? `${c.entries.toLocaleString()} entries${c.firstAt ? ' since ' + esc(new Date(c.firstAt).toLocaleDateString()) : ''} · ${c.anchors ? `${c.anchorsOk} of ${c.anchors} hourly anchors match` : 'first hourly anchor soon'} · checked ${esc(when(c.checkedAt))}` : 'Checking…'}</div>
+        ${head ? `<div class="small mute">${head}</div>` : ''}</div></div>
+      <div class="row"><button class="btn sm" id="auChk">Check now</button><a class="btn sm" id="auDl" href="/api/admin/ledger/export">Download</a></div></div>
+      ${c && !c.ok ? `<ul class="small" style="color:var(--warn);margin:12px 0 0">${c.problems.map(p => `<li>${p.seq ? '#' + p.seq + ': ' : ''}${esc(p.why)}</li>`).join('')}</ul>` : ''}
+      <p class="small mute" style="margin:12px 0 0">Each entry carries a fingerprint of the one before it, like a blockchain, and a seal only this server can make. Changing or deleting any entry, even directly in the database, breaks the chain and shows here. The server checks the whole chain every hour and emails admins if it ever fails.</p>`;
+  }
+  async function auditLoad(more) {
+    const p = new URLSearchParams({ limit: 100 });
+    if (AU.cat) p.set('cat', AU.cat); if (AU.actor) p.set('actor', AU.actor); if (AU.q) p.set('q', AU.q);
+    if (AU.from) p.set('from', new Date(AU.from + 'T00:00').toISOString()); if (AU.to) p.set('to', new Date(new Date(AU.to + 'T00:00').getTime() + 864e5).toISOString());
+    if (more && AU.next) p.set('before', AU.next);
+    const r = await api('GET', '/api/admin/ledger?' + p);
+    AU.rows = more ? AU.rows.concat(r.rows) : r.rows; AU.next = r.next;
+    $('#auList').innerHTML = AU.rows.length ? `<ul class="au">${AU.rows.map(auditRow).join('')}</ul>` : '<div class="empty">Nothing matches these filters.</div>';
+    $('#auMore').hidden = !AU.next;
+  }
+  async function audit() {
+    const [f, ppl] = await Promise.all([api('GET', '/api/admin/ledger/facets'), names.size ? null : api('GET', '/api/people').catch(() => null)]);
+    if (ppl) names = new Map(ppl.docs.map(d => [d.id, [d.data.given, d.data.surname].filter(Boolean).join(' ') || d.id]));
+    AU.check = f.check;
+    const total = Object.values(f.categories).reduce((a, b) => a + b, 0);
+    $('#pane').innerHTML = `<div class="card" id="auSeal">${sealCard(AU.check)}</div>
+      <div class="card"><h2>Audit log</h2><p class="mute small" style="margin:4px 0 14px">Everything people did while signed in: sign-ins and sign-outs, failed sign-ins, sign-in changes, invites and roles, every edit with before and after, suggestions, research, files viewed, downloads and settings. Tap an entry for details.</p>
+      <div class="au-cats" role="group" aria-label="What">${[['', 'Everything', total], ...Object.keys(CATL).filter(k => f.categories[k]).map(k => [k, CATL[k][0], f.categories[k]])].map(([k, l, n]) => `<button type="button" data-cat="${k}" aria-pressed="${AU.cat === k}">${esc(l)}<span>${n.toLocaleString()}</span></button>`).join('')}</div>
+      <div class="au-f"><div><label for="auWho">Who</label><select id="auWho"><option value="">Everyone</option>${f.actors.map(a => `<option value="${esc(a.actor)}" ${AU.actor === a.actor ? 'selected' : ''}>${esc(a.actor)} (${a.n})</option>`).join('')}</select></div>
+        <div><label for="auQ">Search</label><input id="auQ" type="search" placeholder="Name, action, IP…" value="${esc(AU.q)}"></div>
+        <div><label for="auFrom">From</label><input id="auFrom" type="date" value="${esc(AU.from)}"></div><div><label for="auTo">To</label><input id="auTo" type="date" value="${esc(AU.to)}"></div></div>
+      <div id="auList"><div class="empty">Loading…</div></div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="auMore" hidden>Show older</button></div></div>`;
+    const bindSeal = () => {
+      $('#auChk').onclick = async e => { e.currentTarget.disabled = true; try { AU.check = await api('POST', '/api/admin/ledger/verify', {}); $('#auSeal').innerHTML = sealCard(AU.check); bindSeal(); toast(AU.check.ok ? 'Checked: the whole log is intact' : 'Problems found', 5000); auditLoad(); } catch (x) { toast(x.message, 6000); e.currentTarget.disabled = false; } };
+    };
+    bindSeal();
+    document.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { AU.cat = b.dataset.cat; document.querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', x === b)); auditLoad(); });
+    $('#auWho').onchange = e => { AU.actor = e.target.value; auditLoad(); };
+    let t; $('#auQ').oninput = e => { clearTimeout(t); t = setTimeout(() => { AU.q = e.target.value.trim(); auditLoad(); }, 300); };
+    $('#auFrom').onchange = e => { AU.from = e.target.value; auditLoad(); };
+    $('#auTo').onchange = e => { AU.to = e.target.value; auditLoad(); };
+    $('#auMore').onclick = () => auditLoad(true);
+    await auditLoad();
+    if (!AU.check) $('#auChk').click();
   }
 
   window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (TABS.some(t => t[0] === h) && h !== tab) { tab = h; drawTabs(); draw(); } });

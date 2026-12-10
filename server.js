@@ -42,6 +42,9 @@ CREATE INDEX IF NOT EXISTS files_sha ON files(sha256);
 
 const now = () => new Date().toISOString();
 
+// The tamper-evident audit log (lib/ledger.js): every sign-in, change, view and setting, hash-chained.
+const ledger = require('./lib/ledger')({ db, SECRET, now, DATA });
+
 // ---------- change feed (server-sent events) ----------
 const listeners = new Set();
 let changeSeq = 0;
@@ -69,11 +72,14 @@ const writeRecord = db.transaction((coll, id, data, by, mode, ifVersion) => {
   if (mode === 'merge') { if (!cur) { const e = new Error('not found'); e.status = 404; throw e; } next = { ...JSON.parse(cur.data), ...data }; }
   qUpsert.run({ coll, id, data: JSON.stringify(next), at: now(), by });
   qHist.run(coll, id, mode, JSON.stringify(next), now(), by);
-  return qGet.get(coll, id);
+  const r = qGet.get(coll, id);
+  ledger.change(coll, id, cur ? JSON.parse(cur.data) : null, next, by, r.version);
+  return r;
 });
 const deleteRecord = db.transaction((coll, id, by) => {
   const cur = qGet.get(coll, id); if (!cur) return false;
-  qDel.run(coll, id); qHist.run(coll, id, 'delete', cur.data, now(), by); return true;
+  qDel.run(coll, id); qHist.run(coll, id, 'delete', cur.data, now(), by);
+  ledger.change(coll, id, JSON.parse(cur.data), null, by, cur.version); return true;
 });
 const out = r => ({ id: r.id, data: JSON.parse(r.data), version: r.version, updatedAt: r.updated_at });
 
@@ -90,18 +96,22 @@ app.use((req, res, next) => {
   if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
   next();
 });
+const qFileName = db.prepare('SELECT name, type FROM files WHERE id=?');
+app.use(ledger.middleware(id => qFileName.get(id)));
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 
 app.get('/healthz', (req, res) => res.json({ ok: true, version: process.env.APP_VERSION || 'dev' }));
 
 // Accounts, sign-in and roles (lib/auth.js); suggested changes from contributors (lib/review.js)
-const mail = require('./lib/mail')({ db, SECRET, now });
-const { need, current, audit, recent, prefs, homeInfo, addBearer } = require('./lib/auth')({ app, db, SECRET, API_TOKEN, now, mail });
+const mail = require('./lib/mail')({ db, SECRET, now, ledger });
+ledger.setMailer(mail);
+const { need, current, audit, recent, prefs, homeInfo, addBearer } = require('./lib/auth')({ app, db, SECRET, API_TOKEN, now, mail, ledger });
+require('./lib/audit-routes')({ app, need, ledger });
 require('./lib/mail').routes({ app, need, mail, recent, audit });
 // Automatic research: research keys, vetting, confidence ratings, the research queue (lib/research.js)
 const research = require('./lib/research')({ app, db, SECRET, need, audit, now, qGet, qList, writeRecord, announce, validId, cleanData, addBearer, recent, mail });
-const { propose } = require('./lib/review')({ app, db, need, audit, now, qGet, writeRecord, deleteRecord, announce, validId, cleanData, COLLECTIONS, mail, prefs, research });
+const { propose } = require('./lib/review')({ app, db, need, audit, ledger, now, qGet, writeRecord, deleteRecord, announce, validId, cleanData, COLLECTIONS, mail, prefs, research });
 
 // One write from a signed-in person, the old API token or the research assistant.
 // The assistant's writes are vetted; a person's edits mark changed ratings stale and queue research on them.
@@ -184,17 +194,19 @@ app.post('/api/files', need('contributor'), upload.single('file'), (req, res) =>
   if (!OKTYPE.test(type)) { fs.unlinkSync(f.path); return res.status(415).json({ error: 'type not allowed: ' + type }); }
   const h = crypto.createHash('sha256'); h.update(fs.readFileSync(f.path)); const sha = h.digest('hex');
   const dup = db.prepare('SELECT * FROM files WHERE sha256=?').get(sha);
-  if (dup) { fs.unlinkSync(f.path); return res.json({ id: dup.id, url: '/_blob/' + dup.id, duplicate: true }); }
+  if (dup) { fs.unlinkSync(f.path); ledger.record('uploaded a file', { target: dup.name, coll: 'files', rid: dup.id, detail: { type, size: f.size, sha256: sha, duplicate: 'already stored, kept the existing copy' } }); return res.json({ id: dup.id, url: '/_blob/' + dup.id, duplicate: true }); }
   const id = (req.body && /^[a-f0-9]{32}$/.test(req.body.id || '')) ? req.body.id : crypto.randomBytes(16).toString('hex');
   if (db.prepare('SELECT 1 FROM files WHERE id=?').get(id)) { fs.unlinkSync(f.path); return res.status(409).json({ error: 'id exists' }); }
   fs.renameSync(f.path, path.join(FILES, id));
   db.prepare('INSERT INTO files VALUES(?,?,?,?,?,?,?)').run(id, String(f.originalname || '').slice(0, 200), type, f.size, sha, now(), req.user.email);
+  ledger.record('uploaded a file', { target: String(f.originalname || '').slice(0, 200), coll: 'files', rid: id, detail: { type, size: f.size, sha256: sha } });
   res.json({ id, url: '/_blob/' + id });
 });
 app.get('/api/files', need('viewer'), (req, res) => res.json(db.prepare('SELECT id,name,type,size,sha256,created_at FROM files ORDER BY created_at').all()));
 app.delete('/api/files/:id', need('admin'), (req, res) => {
   const f = db.prepare('SELECT * FROM files WHERE id=?').get(req.params.id); if (!f) return res.json({ ok: false });
   db.prepare('DELETE FROM files WHERE id=?').run(f.id); try { fs.unlinkSync(path.join(FILES, f.id)); } catch (e) { }
+  ledger.record('removed a file', { target: f.name, coll: 'files', rid: f.id, detail: { type: f.type, size: f.size, sha256: f.sha256 } });
   res.json({ ok: true });
 });
 app.get('/_blob/:id', need('viewer'), (req, res) => {
