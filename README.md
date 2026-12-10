@@ -68,7 +68,7 @@ It works through a queue kept here (`lib/research.js`), following `research/PLAY
 
 ## People, sign-in and roles
 
-Admins manage everyone at **/manage** (People, Suggestions, Activity). Each person manages their own sign-in at **/account**.
+Admins manage everyone at **/manage** (People, Suggestions, Audit log). Each person manages their own sign-in at **/account**.
 
 - **Inviting:** Invite someone (name, email, role) to get a private setup link. It works once and expires after 7 days. Send it by text or email.
 - **Sign-in:** every account needs a **passkey** (Face ID, Touch ID, Windows Hello, phone screen lock), or a **password plus an authenticator app** code.
@@ -77,7 +77,7 @@ Admins manage everyone at **/manage** (People, Suggestions, Activity). Each pers
   Editor (changes the tree directly and approves suggestions), Admin (also manages people and access).
 - **Lost device:** use a recovery code, or an admin chooses *Reset their sign-in*, which turns off the person's old methods at once and gives a new setup link.
 - **Safety rails:** there is always at least one admin; sensitive actions (reset, remove, make admin, change your own sign-in) ask you to confirm with
-  your passkey or app code if you haven't in the last 15 minutes; sign-ins are rate limited; all access changes are in the Activity log.
+  your passkey or app code if you haven't in the last 15 minutes; sign-ins are rate limited; all access changes are in the audit log.
 - Sessions last up to 90 days, ending after 14 days of no use. The old `API_TOKEN` Bearer token still works and acts as an editor; automatic research uses its own key (above).
 
 ## Email
@@ -95,3 +95,24 @@ camera on phones), choose one, or drag/paste it; then rotate, straighten, flip, 
 
 The first admin comes from `ADMIN_EMAIL` / `ADMIN_PASSWORD` when the database has no accounts. Accounts from the first version (password only)
 keep their password and are asked to add a passkey or authenticator app at their next sign-in.
+
+## Audit log
+
+Everything people do while signed in is written to a tamper-evident audit log (`lib/ledger.js`), shown to admins at
+**/manage → Audit log** with filters by person, kind, text and date.
+
+- **What's recorded:** sign-ins, sign-outs, expired sessions and failed sign-ins; identity checks; passkey, password, app-code and
+  recovery-code changes; invites, roles, resets, removals and tree links; every change to a person or document with the fields
+  before and after (including approved suggestions and research writes); suggestions and reviews; file uploads, removals and views;
+  page visits (once per half hour per sitting); GEDCOM exports, imports and downloads (reported by the browser); research tasks taken,
+  finished or given back; settings changes; every email sent; and any other request that changes something or is refused.
+  Each entry keeps who, when, IP address, device, sitting and role.
+- **Why it can't be quietly edited:** each entry holds the SHA-256 hash of the entry before it and its own hash over all its fields,
+  sealed with an HMAC keyed from `LEDGER_SECRET` (default: derived from `SESSION_SECRET`), which never touches the database.
+  The table refuses UPDATE and DELETE. Every hour the head is written to `data/ledger-anchors.jsonl`, so cutting entries off the end
+  shows too. The server checks the whole chain hourly and emails admins if it fails. Restoring a database backup will (correctly)
+  show as entries cut off the end.
+- **Checking it yourself:** *Download* gives the whole log as JSON lines with the anchors;
+  `node scripts/verify-ledger.js file.jsonl` checks the chain anywhere (set `SESSION_SECRET` to check the seals too).
+- Changing `SESSION_SECRET` breaks the seals on older entries: set `LEDGER_SECRET` to the old value first if you ever rotate it.
+- The earlier activity log is carried over once, at the start of the chain, marked as imported.

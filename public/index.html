@@ -1738,7 +1738,7 @@ function parseGed(txt){const recs=new Map();let cur=null,l1=null;
 $('#impBtn').onclick=()=>$('#file').click();
 $('#file').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const list=parseGed(await f.text());if(!list.length){toast('No people found in that file');return}if(list.length>5000){toast('That file has over 5,000 people; split it first');return}
-    writeAll(list);toast(`Imported ${list.length} people. Saving…`);await q;toast(`Imported ${list.length} people`)}catch(err){toast('Could not read that file')}});
+    writeAll(list);window.bftLog?.('import','people from a GEDCOM file',{filename:f.name||'',count:list.length,format:'GEDCOM'});toast(`Imported ${list.length} people. Saving…`);await q;toast(`Imported ${list.length} people`)}catch(err){toast('Could not read that file')}});
 function toGed(){const L=['0 HEAD','1 SOUR BLANK-FAMILY-TREE','1 GEDC','2 VERS 5.5.1','2 FORM LINEAGE-LINKED','1 CHAR UTF-8'];
   const ix=new Map([...P.keys()].map((id,i)=>[id,'@I'+(i+1)+'@'])),fams=new Map();
   const fam=(a,b)=>{let h=a&&P.has(a)?a:'',w=b&&P.has(b)?b:'';const H=P.get(h),W=P.get(w);if((H&&H.sex==='F')||(W&&W.sex==='M')||(H&&W&&!H.sex&&!W.sex&&h>w))[h,w]=[w,h];const k=h+'|'+w;if(!fams.has(k))fams.set(k,{h,w,c:[],x:'@F'+(fams.size+1)+'@'});return fams.get(k)};
@@ -1752,7 +1752,7 @@ function toGed(){const L=['0 HEAD','1 SOUR BLANK-FAMILY-TREE','1 GEDC','2 VERS 5
   L.push('0 TRLR');return L.join('\n')+'\n'}
 $('#expBtn').onclick=async()=>{if(!P.size){toast('Nothing to export yet');return}const txt=toGed(),fn='blank-family-tree.ged';
   if(downloads){try{await downloads.save({filename:fn,data:new Blob([txt],{type:'text/plain'})});return}catch(e){}}
-  $('#ioT').textContent='Export GEDCOM';$('#ioH').textContent=`Copy this text into a file named ${fn}. Ancestry, FamilySearch, MyHeritage and most family tree programs can import it.`;$('#ioX').value=txt;$('#io').showModal()};
+  window.bftLog?.('export','the tree as GEDCOM (copied as text)',{count:P.size,format:'GEDCOM'});$('#ioT').textContent='Export GEDCOM';$('#ioH').textContent=`Copy this text into a file named ${fn}. Ancestry, FamilySearch, MyHeritage and most family tree programs can import it.`;$('#ioX').value=txt;$('#io').showModal()};
 $('#ioClose').onclick=()=>$('#io').close();
 $('#ioCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('#ioX').value);toast('Copied')}catch(e){$('#ioX').select();toast('Press Ctrl+C or Cmd+C to copy')}};
 
