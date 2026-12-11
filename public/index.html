@@ -1622,7 +1622,9 @@ function match(p,t){if(!t)return 1;const hay=[nm(p),p.bPlace,p.dPlace,p.bDate,p.
 function renderTable(){const t=$('#pq').value.trim();$('#relTh').textContent=hasHome()?'Relationship to '+(homeP().given||'').split(' ')[0]:'Relationship';const all=[...P.values()].sort(byName),rows=all.filter(p=>match(p,t));
   $('#cnt').textContent=t?`${rows.length} of ${all.length} match`:`${all.length} ${all.length===1?'person':'people'}`;
   $('#tbl tbody').innerHTML=rows.length?rows.map(p=>{const g=gaps(p);const R=relTo(p.id);return`<tr><td><button type="button" data-go="${esc(p.id)}">${esc(nm(p))}</button></td><td>${p.id===home?'<b>Home person</b>':esc(R?R.short:'')}</td><td>${esc(p.bDate)}</td><td>${esc(p.bPlace)}</td><td>${esc(p.dDate)}</td><td>${[P.get(p.fatherId),P.get(p.motherId)].filter(Boolean).map(x=>esc(nm(x))).join(' and ')}</td><td class="gap">${esc(g.join(', '))}</td></tr>`}).join(''):`<tr><td colspan="7"><div class="empty">${all.length?'No one matches that search.':'Nobody in the tree yet. Add yourself to begin.'}</div></td></tr>`}
+let logFocus='',logT=0;
 function render(){UPC.clear();RC.clear();LT=null;pickFocus();
+  if(focus&&focus!==logFocus){clearTimeout(logT);const f=focus;logT=setTimeout(()=>{if(focus===f){logFocus=f;window.bftLog?.('view-person','',{personId:f})}},2500)}
   const n=P.size,s=new Set([...P.values()].map(p=>p.surname).filter(Boolean)).size,ys=[...P.values()].map(p=>yr(p.bDate)).filter(Boolean);
   if(n)$('#sum').textContent=`${n} ${n===1?'person':'people'}, ${s} ${s===1?'surname':'surnames'}${ys.length?`, born ${Math.min(...ys)} to ${Math.max(...ys)}`:''}.`;
   if(focus!==lastFocus){if(tSkip)tSkip=false;else if(focus){trail.splice(tI+1);trail.push([focus,cmode]);if(trail.length>60)trail.shift();tI=trail.length-1}lastFocus=focus;dScope='person';dType='';dVid=false;noteRecent(focus)}
@@ -1657,6 +1659,7 @@ function openVmenu(id,anchor){const m=$('#vmenu'),p=P.get(id),list=vidDocs(id);
   m.innerHTML=`<h4>Videos with ${esc(p?nm(p):'')}</h4>`+list.map(d=>`<button type="button" role="menuitem" data-vplay="${esc(d.id)}"><i>▶</i><span>${esc(d.title.replace(/^(Home movie|Video):\s*/,''))}${d.date?`<small>${esc(d.date)}</small>`:''}</span></button>`).join('');
   m.hidden=false;const r=anchor.getBoundingClientRect(),w=m.offsetWidth,h=m.offsetHeight;
   let x=Math.min(r.left,innerWidth-w-8),y=r.bottom+6;if(y+h>innerHeight-8)y=Math.max(8,r.top-h-6);m.style.left=Math.max(8,x)+'px';m.style.top=y+'px';const f=m.querySelector('button');if(f)f.focus()}
+document.addEventListener('play',e=>{const v=e.target;if(v&&v.tagName==='VIDEO'){const m=/\/_blob\/([A-Za-z0-9]+)/.exec(v.currentSrc||v.src||'');if(m)window.bftLog?.('watch','',{fileId:m[1]})}},true);
 function playVid(d,k){const vids=(d.files||[]).filter(isVid);$('#vpT').textContent=d.title.replace(/^(Home movie|Video):\s*/,'');const b=$('#vpB');
   if(!vids.length){b.innerHTML=`<div class="vpnote"><p>This video hasn't been saved to the library yet.</p>${safe(d.url)?`<p><a href="${esc(d.url)}" target="_blank" rel="noopener">Watch it on YouTube</a></p>`:''}</div>`}
   else{k=k||0;b.innerHTML=`<video controls autoplay playsinline src="/_blob/${esc(vids[k].id)}"></video>${vids.length>1?`<div class="vpparts">${vids.map((f,i)=>`<button class="chip" type="button" data-vpart="${i}" aria-pressed="${i===k}">Part ${i+1}</button>`).join('')}</div>`:''}`;
@@ -1813,7 +1816,7 @@ $('#d-ps').addEventListener('click',e=>{const b=e.target.closest('[data-rmdp]');
 $('#d-padd').addEventListener('change',e=>{const v=e.target.value;if(v&&!dPs.includes(v))dPs.push(v);drawDp()});
 $('#d-type').innerHTML=DT.map(x=>`<option>${x}</option>`).join('');
 let ivF=null;
-function viewFile(d,i){const f=d.files[i];if(!f)return;ivF=f;{const fp=P.get(focus),b=$('#ivP');b.hidden=!fp||!assetsNS;if(fp)b.textContent='Use as '+nm(fp)+'’s photo'}$('#ivT').textContent=f.name||d.title;const im=$('#ivI');im.classList.remove('full');$('#ivZ').textContent='Actual size';im.src='/_blob/'+f.id;im.alt=d.title;$('#iv').showModal()}
+function viewFile(d,i){const f=d.files[i];if(!f)return;window.bftLog?.('view-file','',{fileId:f.id});ivF=f;{const fp=P.get(focus),b=$('#ivP');b.hidden=!fp||!assetsNS;if(fp)b.textContent='Use as '+nm(fp)+'’s photo'}$('#ivT').textContent=f.name||d.title;const im=$('#ivI');im.classList.remove('full');$('#ivZ').textContent='Actual size';im.src='/_blob/'+f.id;im.alt=d.title;$('#iv').showModal()}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b){const d=D.get(b.dataset.view);if(d)viewFile(d,+b.dataset.fi)}});
 $('#ivX').onclick=()=>$('#iv').close();
 const ivZoom=()=>{const im=$('#ivI');im.classList.toggle('full');$('#ivZ').textContent=im.classList.contains('full')?'Fit to window':'Actual size'};

@@ -38,6 +38,7 @@
 .au details>summary::-webkit-details-marker{display:none}.au .ci{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--soft);font-size:14px}
 .au .ln{line-height:1.45}.au .sub{display:block;color:var(--mute);font-size:13px;margin-top:2px}.au time{color:var(--mute);font-size:13px;white-space:nowrap;text-align:right}
 .au li.bad .ci{background:color-mix(in srgb,#b3261e 12%,transparent)}.au li.bad .ln b:first-child{color:var(--warn)}
+.au details.tech{margin-top:10px}.au details.tech>summary{display:inline;padding:0;color:var(--mute);font-size:13px;cursor:pointer;text-decoration:underline}
 .au .more{padding:0 0 14px 38px}.au .kv{display:grid;grid-template-columns:130px 1fr;gap:4px 12px;font-size:13px;margin-top:8px}.au .kv dt{color:var(--mute)}.au .kv dd{margin:0;word-break:break-word}
 @media (max-width:700px){.au-f{grid-template-columns:1fr 1fr}.au details>summary{grid-template-columns:28px 1fr}.au time{grid-column:2;text-align:left}.au .more{padding-left:0}.au .kv{grid-template-columns:1fr}}
 .tp-q{margin-top:2px}.tp-q[hidden],.tp-res[hidden]{display:none}.ppl .meta .lk{font-size:13px}
@@ -363,28 +364,53 @@
     return [br, os].filter(Boolean).join(' on ') || ua.slice(0, 60);
   }
   const isBad = r => /failed|refused|PROBLEMS/.test(r.action + ' ' + r.target) && r.category !== 'audit' || (r.category === 'audit' && /PROBLEMS|failed/.test(r.target + r.action));
+  // Detail keys in words; the rest (codes, hashes, versions) goes under "Technical details".
+  const DK = { by: 'Recorded as', filename: 'File name', size: 'Size', count: 'How many', note: 'Note', format: 'Format', summary: 'What it found', changed: 'Changed',
+    rated: 'Facts rated', sources: 'Sources used', people: 'People', note_: 'Note', how: 'How', imported: 'Carried over', detail: 'Detail', problems: 'Problems', entries: 'Entries checked',
+    anchors: 'Anchors matching', started: 'Started right away', queued: 'People queued', error: 'Problem', auto: 'Start research automatically', weekly: 'Weekly pass', trigger: 'Instant start set up',
+    emailPrefs: 'Email settings', suggestions: 'Email me about suggestions', reviews: 'Email me about reviews' };
+  const TECH = new Set(['group', 'version', 'sha256', 'type', 'reportedBy', 'status', 'task', 'duplicate']);
+  const size = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' bytes';
+  function words(k, v) {
+    if (v === true) return 'Yes'; if (v === false) return 'No';
+    if (k === 'size' && typeof v === 'number') return size(v);
+    if ((k === 'people' || k === 'changed') && Array.isArray(v)) return v.map(id => names.get(id) || id).join(', ');
+    if (k === 'problems' && Array.isArray(v)) return v.map(p => (p.seq ? '#' + p.seq + ': ' : '') + p.why).join('; ');
+    if (k === 'problems' && typeof v === 'number') return v ? String(v) : 'None';
+    if (v && typeof v === 'object') return Object.entries(v).map(([a, b]) => (DK[a] || a) + ': ' + words(a, b)).join(' · ');
+    return String(v);
+  }
   function auditDetail(r) {
     const d = r.detail, parts = [];
     if (d && typeof d === 'object' && d.changes) {
       const rows = Object.entries(d.changes);
       if (rows.length) parts.push(`<table class="diff"><thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead><tbody>${rows.map(([k, [a, b]]) => `<tr><th>${esc(LABEL[k] || k)}</th><td class="old">${a == null ? '<span class="mute">(empty)</span>' : val(k, a && a.cut ? a.start + '…' : a)}</td><td class="new">${b == null ? '<span class="mute">(empty)</span>' : val(k, b && b.cut ? b.start + '…' : b)}</td></tr>`).join('')}</tbody></table>`);
     }
-    const kv = [];
-    if (d && typeof d === 'object') for (const [k, v] of Object.entries(d)) { if (k === 'changes') continue; kv.push([k === 'by' ? 'Recorded as' : k === 'version' ? 'Record version' : k, esc(typeof v === 'string' ? v : JSON.stringify(v))]); }
-    else if (d) kv.push(['Detail', esc(String(d))]);
-    if (r.coll === 'people' && r.rid && r.action !== 'deleted a person') kv.push(['In the tree', `<a href="/#${encodeURIComponent(r.rid)}">Open ${esc(r.target || r.rid)}</a>`]);
-    if (r.ip) kv.push(['IP address', esc(r.ip)]); if (r.ua) kv.push(['Device', `${esc(device(r.ua))} <span class="mute small">${esc(r.ua)}</span>`]);
-    if (r.session) kv.push(['Sitting', esc(r.session === 'key' ? 'research key' : r.session)]);
-    if (r.role) kv.push(['Role then', esc(r.role)]);
-    kv.push(['Entry', esc('#' + r.seq + ' · ' + new Date(r.at).toLocaleString())]);
-    kv.push(['Hash', `<span class="au-hash">${esc(r.hash)}</span>`], ['Links to', `<span class="au-hash">${esc(r.prev)}</span>`]);
-    parts.push(`<dl class="kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`);
+    const kv = [], tech = [];
+    if (d && typeof d === 'object') for (const [k, v] of Object.entries(d)) {
+      if (k === 'changes' || v == null || v === '') continue;
+      (TECH.has(k) || !DK[k] ? tech : kv).push([DK[k] || k, esc(words(k, v))]);
+    } else if (d) kv.push(['Detail', esc(String(d))]);
+    if (r.coll === 'people' && r.rid && !/^deleted/.test(r.action)) kv.push(['In the tree', `<a href="/#${encodeURIComponent(r.rid)}">Open ${esc(r.say.target || 'this person')}</a>`]);
+    if (r.coll === 'files' && r.rid && !/^removed/.test(r.action)) kv.push(['The file', `<a href="/_blob/${encodeURIComponent(r.rid)}" target="_blank" rel="noopener">Open it</a>`]);
+    if (r.actorName && r.actorName !== r.actor) kv.push(['Account', esc(r.actor)]);
+    if (r.ua) kv.push(['Device', esc(device(r.ua))]);
+    if (r.ip) kv.push(['IP address', esc(r.ip)]);
+    if (r.role) kv.push(['Role at the time', esc(r.role)]);
+    kv.push(['When', esc(new Date(r.at).toLocaleString())]);
+    tech.unshift(['Original wording', esc(r.action + (r.target ? ' · ' + r.target : ''))]);
+    if (r.rid) tech.push(['Record id', esc((r.coll || '') + ' ' + r.rid)]);
+    if (r.ua) tech.push(['Browser string', esc(r.ua)]);
+    if (r.session) tech.push(['Sitting', esc(r.session === 'key' ? 'research key' : r.session)]);
+    tech.push(['Entry', esc('#' + r.seq)], ['Hash', `<span class="au-hash">${esc(r.hash)}</span>`], ['Links to', `<span class="au-hash">${esc(r.prev)}</span>`]);
+    const dl = a => `<dl class="kv">${a.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
+    parts.push(dl(kv), `<details class="tech"><summary>Technical details</summary>${dl(tech)}</details>`);
     return parts.join('');
   }
   function auditRow(r) {
-    const [, icon] = CATL[r.category] || CATL.other, who = r.actor || 'Someone';
-    const sub = [CATL[r.category] ? CATL[r.category][0] : r.category, device(r.ua), r.ip].filter(Boolean).join(' · ');
-    return `<li class="${isBad(r) ? 'bad' : ''}"><details><summary><span class="ci" aria-hidden="true">${icon}</span><span class="ln"><b>${esc(who)}</b> ${esc(r.action)}${r.target && r.target !== r.actor ? ' <b>' + esc(r.target) + '</b>' : ''}<span class="sub">${esc(sub)}</span></span>
+    const [, icon] = CATL[r.category] || CATL.other, who = r.actorName || r.actor || 'Someone', say = r.say || r;
+    const sub = [CATL[r.category] ? CATL[r.category][0] : r.category, device(r.ua)].filter(Boolean).join(' · ');
+    return `<li class="${isBad(r) ? 'bad' : ''}"><details><summary><span class="ci" aria-hidden="true">${icon}</span><span class="ln"><b title="${esc(r.actor)}">${esc(who)}</b> ${esc(say.action)}${say.target && say.target !== r.actor && say.target !== who ? ' <b>' + esc(say.target) + '</b>' : ''}<span class="sub">${esc(sub)}</span></span>
       <time datetime="${esc(r.at)}" title="${esc(new Date(r.at).toLocaleString())}">${esc(when(r.at))}</time></summary><div class="more">${auditDetail(r)}</div></details></li>`;
   }
   function sealCard(c) {
@@ -417,7 +443,7 @@
       <div class="card"><h2>Audit log</h2><p class="mute small" style="margin:4px 0 14px">Everything people did while signed in: sign-ins and sign-outs, failed sign-ins, sign-in changes, invites and roles, every edit with before and after, suggestions, research, files viewed, downloads and settings. Tap an entry for details.</p>
       <div class="au-cats" role="group" aria-label="What">${[['', 'Everything', total], ...Object.keys(CATL).filter(k => f.categories[k]).map(k => [k, CATL[k][0], f.categories[k]])].map(([k, l, n]) => `<button type="button" data-cat="${k}" aria-pressed="${AU.cat === k}">${esc(l)}<span>${n.toLocaleString()}</span></button>`).join('')}</div>
       <div class="au-f"><div><label for="auWho">Who</label><select id="auWho"><option value="">Everyone</option>${f.actors.map(a => `<option value="${esc(a.actor)}" ${AU.actor === a.actor ? 'selected' : ''}>${esc(a.actor)} (${a.n})</option>`).join('')}</select></div>
-        <div><label for="auQ">Search</label><input id="auQ" type="search" placeholder="Name, action, IP…" value="${esc(AU.q)}"></div>
+        <div><label for="auQ">Search</label><input id="auQ" type="search" placeholder="Name, person, document, IP…" value="${esc(AU.q)}"></div>
         <div><label for="auFrom">From</label><input id="auFrom" type="date" value="${esc(AU.from)}"></div><div><label for="auTo">To</label><input id="auTo" type="date" value="${esc(AU.to)}"></div></div>
       <div id="auList"><div class="empty">Loading…</div></div>
       <div class="row" style="margin-top:12px"><button class="btn" id="auMore" hidden>Show older</button></div></div>`;
