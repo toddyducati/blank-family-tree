@@ -354,7 +354,7 @@
 
   // ---------------- Audit log ----------------
   // Every sign-in, change, view, export and setting, newest first, in a hash chain the server checks hourly.
-  const CATL = { signin: ['Sign-ins', '🔑'], security: ['Sign-in methods', '🛡'], access: ['People & roles', '👥'], edit: ['Tree edits', '✏️'], review: ['Suggestions', '💬'],
+  const CATL = { signin: ['Sign-ins & visits', '🔑'], security: ['Sign-in methods', '🛡'], access: ['People & roles', '👥'], edit: ['Tree edits', '✏️'], review: ['Suggestions', '💬'],
     research: ['Research', '🔎'], view: ['Views', '👁'], export: ['Downloads', '⬇️'], settings: ['Settings', '⚙️'], email: ['Email', '✉️'], audit: ['Audit log', '⛓'], other: ['Other', '•'] };
   const AU = { cat: '', actor: '', q: '', from: '', to: '', rows: [], next: null, check: null };
   function device(ua) {
@@ -368,12 +368,13 @@
   const DK = { by: 'Recorded as', filename: 'File name', size: 'Size', count: 'How many', note: 'Note', format: 'Format', summary: 'What it found', changed: 'Changed',
     rated: 'Facts rated', sources: 'Sources used', people: 'People', note_: 'Note', how: 'How', imported: 'Carried over', detail: 'Detail', problems: 'Problems', entries: 'Entries checked',
     anchors: 'Anchors matching', started: 'Started right away', queued: 'People queued', error: 'Problem', auto: 'Start research automatically', weekly: 'Weekly pass', trigger: 'Instant start set up',
-    emailPrefs: 'Email settings', suggestions: 'Email me about suggestions', reviews: 'Email me about reviews' };
+    away: 'Minutes away', signedInSince: 'Signed in on this device since', previousIp: 'IP address last time', emailPrefs: 'Email settings', suggestions: 'Email me about suggestions', reviews: 'Email me about reviews' };
   const TECH = new Set(['group', 'version', 'sha256', 'type', 'reportedBy', 'status', 'task', 'duplicate']);
   const size = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' bytes';
   function words(k, v) {
     if (v === true) return 'Yes'; if (v === false) return 'No';
     if (k === 'size' && typeof v === 'number') return size(v);
+    if (k === 'signedInSince') return new Date(v).toLocaleString();
     if ((k === 'people' || k === 'changed') && Array.isArray(v)) return v.map(id => names.get(id) || id).join(', ');
     if (k === 'problems' && Array.isArray(v)) return v.map(p => (p.seq ? '#' + p.seq + ': ' : '') + p.why).join('; ');
     if (k === 'problems' && typeof v === 'number') return v ? String(v) : 'None';
