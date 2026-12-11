@@ -115,4 +115,8 @@ Everything people do while signed in is written to a tamper-evident audit log (`
 - **Checking it yourself:** *Download* gives the whole log as JSON lines with the anchors;
   `node scripts/verify-ledger.js file.jsonl` checks the chain anywhere (set `SESSION_SECRET` to check the seals too).
 - Changing `SESSION_SECRET` breaks the seals on older entries: set `LEDGER_SECRET` to the old value first if you ever rotate it.
+- **Plain English:** the viewer names what a code refers to (a file by the document or person it belongs to, research tasks by the
+  people in them, refused requests in words). The stored entries are never rewritten; codes stay under *Technical details*.
+  The tree page reports which person someone looks at (after 2.5 s on them), which document page they open and which video they play;
+  pictures shown in passing are not counted as views.
 - The earlier activity log is carried over once, at the start of the chain, marked as imported.
